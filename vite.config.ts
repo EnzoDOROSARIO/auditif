@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import nkzw from '@nkzw/oxlint-config/with-sorting';
 import fbtee from '@nkzw/vite-plugin-fbtee';
 import react from '@vitejs/plugin-react';
@@ -49,6 +50,21 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
   },
   plugins: [fbtee(), reactNative(), react({ compiler: true })],
+  resolve: {
+    extensions: [
+      '.web.tsx',
+      '.web.ts',
+      '.web.jsx',
+      '.web.js',
+      '.mjs',
+      '.js',
+      '.mts',
+      '.ts',
+      '.jsx',
+      '.tsx',
+      '.json',
+    ],
+  },
   run: {
     tasks: {
       'test:all': {
@@ -58,5 +74,32 @@ export default defineConfig({
   },
   staged: {
     '*': 'vp check --fix',
+  },
+  test: {
+    alias: {
+      '@react-native/assets-registry/registry': fileURLToPath(
+        new URL(
+          './node_modules/react-native-web/dist/cjs/modules/AssetRegistry/index.js',
+          import.meta.url,
+        ),
+      ),
+      'react-native': 'react-native-web',
+      'react-native-safe-area-context': fileURLToPath(
+        new URL(
+          './node_modules/react-native-safe-area-context/lib/module/index.js',
+          import.meta.url,
+        ),
+      ),
+      'react-native-svg': fileURLToPath(
+        new URL('./node_modules/react-native-svg/lib/module/index.js', import.meta.url),
+      ),
+    },
+    environment: 'happy-dom',
+    server: {
+      deps: {
+        inline: ['react-native-safe-area-context', 'react-native-svg'],
+      },
+    },
+    setupFiles: ['./src/tests/setup.ts'],
   },
 });
