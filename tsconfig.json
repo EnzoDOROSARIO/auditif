@@ -1,0 +1,13 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "checkJs": true,
+    "incremental": true,
+    "isolatedModules": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "strict": true
+  },
+  "include": [".expo/types/**/*.ts", "**/*.ts", "**/*.tsx", "app-env.d.ts", "expo-env.d.ts"]
+}
