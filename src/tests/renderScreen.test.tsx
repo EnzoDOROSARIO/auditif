@@ -36,3 +36,10 @@ test('renders a screen, finds controls by role and name, and presses them', () =
 
   expect(screen.getByText('Playing')).toBeTruthy();
 });
+
+test('unmounts the previous screen before the next test', () => {
+  const screen = renderScreen(<ExampleScreen />);
+
+  expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: 'Play' })).toHaveLength(1);
+});
