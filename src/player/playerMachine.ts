@@ -1,0 +1,170 @@
+import { createAsyncLogic, createCallbackLogic, setup, types } from 'xstate';
+import type { Book } from '../books/Book.ts';
+import type { AudioCommand } from './audioProtocol.ts';
+
+type NoPayload = Record<never, never>;
+
+const loadBook = createAsyncLogic<Book | null, { bookId: string }>({
+  run: async () => {
+    throw new Error('not provided');
+  },
+});
+
+const audio = createCallbackLogic<AudioCommand, { uri: string }>({
+  run: () => {
+    throw new Error('not provided');
+  },
+});
+
+export const playerMachine = setup({
+  actors: { audio, loadBook },
+  schemas: {
+    context: types<{ book: Book | null; bookId: string; trackIndex: number }>(),
+    events: {
+      'audio.failed': types<NoPayload>(),
+      'audio.fileMissing': types<NoPayload>(),
+      'audio.finished': types<NoPayload>(),
+      'audio.loaded': types<NoPayload>(),
+      'audio.started': types<NoPayload>(),
+      'audio.stopped': types<NoPayload>(),
+      pause: types<NoPayload>(),
+      play: types<NoPayload>(),
+      retry: types<NoPayload>(),
+    },
+    input: types<{ bookId: string }>(),
+  },
+  states: {
+    fileMissing: {
+      schemas: { context: types<{ book: Book; trackIndex: number }>() },
+    },
+    finished: {
+      schemas: { context: types<{ book: Book; trackIndex: number }>() },
+    },
+    openTrack: {
+      schemas: { context: types<{ book: Book; trackIndex: number }>() },
+      states: {
+        interrupted: {},
+        opening: {},
+        paused: {},
+        playing: {},
+        starting: {},
+      },
+    },
+    playbackFailed: {
+      schemas: { context: types<{ book: Book; trackIndex: number }>() },
+    },
+  },
+}).createMachine({
+  context: ({ input }) => ({ book: null, bookId: input.bookId, trackIndex: 0 }),
+  initial: 'loadingBook',
+  states: {
+    bookFailed: {
+      on: { retry: { target: 'loadingBook' } },
+    },
+    bookMissing: {},
+    fileMissing: {
+      on: { retry: { target: 'openTrack.opening' } },
+    },
+    finished: {
+      on: {
+        play: { context: { trackIndex: 0 }, target: 'openTrack.starting' },
+      },
+    },
+    loadingBook: {
+      invoke: {
+        id: 'loadBook',
+        input: ({ context }) => ({ bookId: context.bookId }),
+        onDone: ({ event }) =>
+          event.output === null
+            ? { target: 'bookMissing' }
+            : {
+                context: { book: event.output, trackIndex: 0 },
+                target: 'openTrack',
+              },
+        onError: { target: 'bookFailed' },
+        src: 'loadBook',
+      },
+    },
+    openTrack: {
+      initial: 'opening',
+      invoke: {
+        id: 'audio',
+        input: ({ context }) => ({ uri: context.book.tracks[context.trackIndex].uri }),
+        src: 'audio',
+      },
+      on: {
+        'audio.failed': { target: 'playbackFailed' },
+        'audio.fileMissing': { target: 'fileMissing' },
+        'audio.finished': ({ context, self }) => {
+          const current = self.getSnapshot();
+          if (
+            !current.matches({ openTrack: 'playing' }) &&
+            !current.matches({ openTrack: 'interrupted' })
+          ) {
+            return;
+          }
+          const nextIndex = context.trackIndex + 1;
+          if (nextIndex < context.book.tracks.length) {
+            return {
+              context: { trackIndex: nextIndex },
+              reenter: true,
+              target: '.starting',
+            };
+          }
+          return { target: 'finished' };
+        },
+      },
+      states: {
+        interrupted: {
+          on: {
+            'audio.started': { target: 'playing' },
+            play: ({ children }, enq) => {
+              enq.sendTo(children.audio, { type: 'audio.play' });
+              return { target: 'playing' };
+            },
+          },
+        },
+        opening: {
+          on: {
+            'audio.loaded': { target: 'paused' },
+            play: { target: 'starting' },
+          },
+        },
+        paused: {
+          on: {
+            'audio.started': ({ children }, enq) => {
+              enq.sendTo(children.audio, { type: 'audio.pause' });
+            },
+            play: ({ children }, enq) => {
+              enq.sendTo(children.audio, { type: 'audio.play' });
+              return { target: 'playing' };
+            },
+          },
+        },
+        playing: {
+          on: {
+            'audio.stopped': { target: 'interrupted' },
+            pause: ({ children }, enq) => {
+              enq.sendTo(children.audio, { type: 'audio.pause' });
+              return { target: 'paused' };
+            },
+          },
+        },
+        starting: {
+          on: {
+            'audio.loaded': ({ children }, enq) => {
+              enq.sendTo(children.audio, { type: 'audio.play' });
+              return { target: 'playing' };
+            },
+            pause: { target: 'opening' },
+          },
+        },
+      },
+    },
+    playbackFailed: {
+      on: { retry: { target: 'openTrack.opening' } },
+    },
+  },
+});
+
+export type PlayerMachine = typeof playerMachine;
