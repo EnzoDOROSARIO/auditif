@@ -1,0 +1,258 @@
+import { expect, test } from 'vite-plus/test';
+import { createActor, createAsyncLogic, waitFor } from 'xstate';
+import type { Book } from '../books/Book.ts';
+import { libraryMachine } from './libraryMachine.ts';
+import type { FolderPickResult, PickedAudioFolder } from './PickedFolder.ts';
+
+const makeBook = (id: string, title: string): Book => ({
+  id,
+  title,
+  tracks: [{ fileName: `${id}.mp3`, uri: `file:///${id}.mp3` }],
+});
+
+const makeFolder = (title: string): PickedAudioFolder => ({
+  audioFiles: [{ name: 'chapter-1.mp3', uri: 'file:///chapter-1.mp3' }],
+  title,
+});
+
+function deferred<T>() {
+  let resolve: ((value: T) => void) | undefined;
+  let reject: ((reason?: unknown) => void) | undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+
+  return {
+    promise,
+    reject: (reason?: unknown) => reject?.(reason),
+    resolve: (value: T) => resolve?.(value),
+  };
+}
+
+type TestActors = {
+  readonly importFolder: (folder: PickedAudioFolder) => Promise<Book>;
+  readonly loadBooks: () => Promise<ReadonlyArray<Book>>;
+  readonly pickFolder: () => Promise<FolderPickResult>;
+};
+
+function startLibrary(actors: Partial<TestActors> = {}) {
+  const provided = libraryMachine.provide({
+    actors: {
+      importFolder: createAsyncLogic<Book, PickedAudioFolder>({
+        run: ({ input }) =>
+          actors.importFolder
+            ? actors.importFolder(input)
+            : Promise.reject(new Error('importFolder was not expected')),
+      }),
+      loadBooks: createAsyncLogic<ReadonlyArray<Book>, void>({
+        run: () => (actors.loadBooks ? actors.loadBooks() : Promise.resolve([] as const)),
+      }),
+      pickFolder: createAsyncLogic<FolderPickResult, void>({
+        run: () =>
+          actors.pickFolder
+            ? actors.pickFolder()
+            : Promise.reject(new Error('pickFolder was not expected')),
+      }),
+    },
+  });
+
+  return createActor(provided).start();
+}
+
+test('starts in loadingBooks and shows the stored books in the order loaded', async () => {
+  const books = [makeBook('second', 'Zebra'), makeBook('first', 'Alpha')];
+  const load = deferred<ReadonlyArray<Book>>();
+  let loadCalls = 0;
+  const actor = startLibrary({
+    loadBooks: () => {
+      loadCalls += 1;
+      return load.promise;
+    },
+  });
+
+  expect(actor.getSnapshot().matches('loadingBooks')).toBe(true);
+  expect(loadCalls).toBe(1);
+
+  load.resolve(books);
+
+  const snapshot = await waitFor(actor, (state) => state.matches('browsing.idle'), {
+    timeout: 1000,
+  });
+  expect(snapshot.context.books).toEqual(books);
+});
+
+test('offers retry after loading books fails', async () => {
+  const books = [makeBook('first', 'Alpha')];
+  const firstLoad = deferred<ReadonlyArray<Book>>();
+  const secondLoad = deferred<ReadonlyArray<Book>>();
+  let loadCalls = 0;
+  const actor = startLibrary({
+    loadBooks: () => {
+      loadCalls += 1;
+      return loadCalls === 1 ? firstLoad.promise : secondLoad.promise;
+    },
+  });
+
+  firstLoad.reject(new Error('storage unavailable'));
+
+  await waitFor(actor, (state) => state.matches('loadFailed'), { timeout: 1000 });
+  expect(actor.getSnapshot().context.books).toEqual([]);
+
+  actor.send({ type: 'retry' });
+  expect(actor.getSnapshot().matches('loadingBooks')).toBe(true);
+  expect(loadCalls).toBe(2);
+
+  secondLoad.resolve(books);
+
+  const snapshot = await waitFor(actor, (state) => state.matches('browsing.idle'), {
+    timeout: 1000,
+  });
+  expect(snapshot.context.books).toEqual(books);
+});
+
+test('leaves every browsing outcome for pickingFolder and keeps existing books', async () => {
+  const books = [makeBook('kept', 'Kept book')];
+  const folder = makeFolder('New folder');
+  const picks: Array<ReturnType<typeof deferred<FolderPickResult>>> = [];
+  const importAttempt = deferred<Book>();
+  let importCalls = 0;
+  const actor = startLibrary({
+    importFolder: () => {
+      importCalls += 1;
+      return importAttempt.promise;
+    },
+    loadBooks: async () => books,
+    pickFolder: () => {
+      const pick = deferred<FolderPickResult>();
+      picks.push(pick);
+      return pick.promise;
+    },
+  });
+
+  await waitFor(actor, (state) => state.matches('browsing.idle'), { timeout: 1000 });
+
+  actor.send({ type: 'import' });
+  expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
+  expect(actor.getSnapshot().context.books).toEqual(books);
+
+  picks[0].resolve({ kind: 'cancelled' });
+  await waitFor(actor, (state) => state.matches('browsing.cancelled'), { timeout: 1000 });
+  expect(actor.getSnapshot().context.books).toEqual(books);
+
+  actor.send({ type: 'import' });
+  expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
+  picks[1].resolve({ kind: 'noAudio' });
+  await waitFor(actor, (state) => state.matches('browsing.noAudio'), { timeout: 1000 });
+  expect(actor.getSnapshot().context.books).toEqual(books);
+
+  actor.send({ type: 'import' });
+  expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
+  picks[2].resolve({ folder, kind: 'audioFolder' });
+  const importing = await waitFor(actor, (state) => state.matches('importing'), {
+    timeout: 1000,
+  });
+  expect(importing.context.books).toEqual(books);
+  if (!importing.matches('importing')) {
+    throw new Error('Expected importing state');
+  }
+  expect(importing.context.pickedFolder).toEqual(folder);
+  expect(importCalls).toBe(1);
+
+  importAttempt.reject(new Error('copy failed'));
+  await waitFor(actor, (state) => state.matches('browsing.importFailed'), { timeout: 1000 });
+  expect(actor.getSnapshot().context.books).toEqual(books);
+
+  actor.send({ type: 'import' });
+  expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
+  expect(picks).toHaveLength(4);
+});
+
+test('shows importFailed when picking a folder fails', async () => {
+  const books = [makeBook('kept', 'Kept book')];
+  const pick = deferred<FolderPickResult>();
+  const actor = startLibrary({
+    loadBooks: async () => books,
+    pickFolder: () => pick.promise,
+  });
+
+  await waitFor(actor, (state) => state.matches('browsing.idle'), { timeout: 1000 });
+  actor.send({ type: 'import' });
+  pick.reject(new Error('picker unavailable'));
+
+  await waitFor(actor, (state) => state.matches('browsing.importFailed'), {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.books).toEqual(books);
+});
+
+test('imports a folder, adds the new book sorted by title, and clears the picked folder', async () => {
+  const books = [makeBook('zebra', 'Zebra'), makeBook('middle', 'Middle')];
+  const newBook = makeBook('alpha', 'Alpha');
+  const folder = makeFolder('Imported folder');
+  const importResult = deferred<Book>();
+  let importedFolder: PickedAudioFolder | null = null;
+  const actor = startLibrary({
+    importFolder: (pickedFolder) => {
+      importedFolder = pickedFolder;
+      return importResult.promise;
+    },
+    loadBooks: async () => books,
+    pickFolder: async () => ({ folder, kind: 'audioFolder' }),
+  });
+
+  await waitFor(actor, (state) => state.matches('browsing.idle'), { timeout: 1000 });
+  actor.send({ type: 'import' });
+  await waitFor(actor, (state) => state.matches('importing'), { timeout: 1000 });
+  expect(importedFolder).toEqual(folder);
+
+  importResult.resolve(newBook);
+
+  const snapshot = await waitFor(actor, (state) => state.matches('browsing.idle'), {
+    timeout: 1000,
+  });
+  expect(snapshot.context.books.map((book) => book.title)).toEqual(['Alpha', 'Middle', 'Zebra']);
+  expect(snapshot.context.pickedFolder).toBeNull();
+});
+
+test('ignores import while picking a folder or importing one', async () => {
+  const book = makeBook('book', 'Book');
+  const folder = makeFolder('Folder');
+  const pick = deferred<FolderPickResult>();
+  const importResult = deferred<Book>();
+  let importCalls = 0;
+  let pickCalls = 0;
+  const actor = startLibrary({
+    importFolder: () => {
+      importCalls += 1;
+      return importResult.promise;
+    },
+    loadBooks: async () => [],
+    pickFolder: () => {
+      pickCalls += 1;
+      return pick.promise;
+    },
+  });
+
+  await waitFor(actor, (state) => state.matches('browsing.idle'), { timeout: 1000 });
+
+  actor.send({ type: 'import' });
+  expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
+  actor.send({ type: 'import' });
+  expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
+  expect(pickCalls).toBe(1);
+
+  pick.resolve({ folder, kind: 'audioFolder' });
+  await waitFor(actor, (state) => state.matches('importing'), { timeout: 1000 });
+  actor.send({ type: 'import' });
+  expect(actor.getSnapshot().matches('importing')).toBe(true);
+  expect(pickCalls).toBe(1);
+  expect(importCalls).toBe(1);
+
+  importResult.resolve(book);
+
+  const snapshot = await waitFor(actor, (state) => state.matches('browsing.idle'), {
+    timeout: 1000,
+  });
+  expect(snapshot.context.books).toEqual([book]);
+});
