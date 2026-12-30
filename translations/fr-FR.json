@@ -12,12 +12,210 @@
       ],
       "types": []
     },
+    "JEIHdHQTcsk+A46xdyWmNQ==": {
+      "description": "Button to try loading or playing again",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Réessayer",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "sTGFIKTWU0/MuC/tnNe/Qw==": {
+      "description": "Accessibility label for the pause button on the player screen",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Pause",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "q1XTv9pz6vQSDM04qm6VOw==": {
+      "description": "Accessibility label for the play button on the player screen",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Lecture",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "pYK6hsJc5H+r3nS7ph84vw==": {
+      "description": "Message when the opened book is no longer in the library",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Ce livre n'est plus dans l'application.",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "WQsFK1GnwtFBPGk9qMPjXA==": {
+      "description": "Error message when the book details cannot be loaded",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Impossible d'ouvrir ce livre.",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "nIn4Mti55GzhOhS95TZbwA==": {
+      "description": "Error message when the current audio file is missing from the device",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Ce fichier audio est introuvable.",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "bV8kdYAmc0urHKqBZGQT1w==": {
+      "description": "Error message when the audio file cannot be played",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Impossible de lire ce livre.",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "aB9Vj0kxDID90+7MnHtqVA==": {
+      "description": "Accessibility label for the back button on the player screen",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Retour à mes livres",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "I2orKzFy7lyAl6DT+qR8Sg==": {
+      "description": "Title for a picked folder whose name cannot be read on the device",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Livre audio",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "jGt2c1rdqoanBhKS3N1L4Q==": {
+      "description": "Title of the library screen",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Auditif",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "6IeXoGKGduDK7S87PcFYXQ==": {
+      "description": "Error shown when the saved books cannot be loaded",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Impossible de charger vos livres.",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "cXDuFEcSnjKmjKLsAmNP7g==": {
+      "description": "Empty library message explaining there are no books and what to do next",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Aucun livre pour l'instant. Importez un dossier pour en ajouter un.",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "2SWz4/L6cwtPJElZB8f/VQ==": {
+      "description": "Quiet status shown after the folder picker is cancelled",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Aucun dossier sélectionné.",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "CWNFSevGQx3iPiesf2PNvw==": {
+      "description": "Status shown when the selected folder contains no audio files directly inside it",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Aucun fichier audio directement dans ce dossier.",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "a88Lo8mfpnEXc0+daBvCsw==": {
+      "description": "Error shown when a folder could not be imported",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Impossible d'importer ce dossier. Réessayez.",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "lp40rS/D7Ptn6sGFDiJ8Gg==": {
+      "description": "Import status that names the folder being imported",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Importation de {folderTitle}",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "dO57mGcUoap4Vzs0VeDHOw==": {
+      "description": "Button that retries loading the library",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Réessayer",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "Z22FnuetZ80vM9X/f8chMw==": {
+      "description": "Primary button to import a folder of audiobooks",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Importer un dossier",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
     "SPEItgdkPKIwgYcyuL2bYA==": {
       "description": "Go back link",
       "tokens": [],
       "translations": [
         {
-          "translation": "Retour à l'écran d'accueil !",
+          "translation": "Retour à l'accueil",
           "variations": {}
         }
       ],
