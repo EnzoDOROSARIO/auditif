@@ -90,7 +90,8 @@ export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
     return () => {
       wantsToPlay = false;
       subscription.remove();
-      player.remove();
+      player.pause();
+      player.release();
     };
   },
 );

@@ -14,6 +14,7 @@ const audioMock = vi.hoisted(() => {
     readonly source: AudioSource;
     playCalls = 0;
     pauseCalls = 0;
+    releaseCalls = 0;
     removeCalls = 0;
 
     constructor(source: AudioSource) {
@@ -46,6 +47,11 @@ const audioMock = vi.hoisted(() => {
     remove(): void {
       this.removeCalls += 1;
       this.lifecycle.push('player.remove');
+    }
+
+    release(): void {
+      this.releaseCalls += 1;
+      this.lifecycle.push('player.release');
     }
 
     emit(status: AudioStatus): void {
@@ -459,7 +465,34 @@ test('still plays when setting the sound mode fails', async () => {
   actor.stop();
 });
 
-test('removes the listener and the player on stop without later events', async () => {
+test('stopping the actor while playing pauses the player immediately', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, uri);
+  actor.start();
+  const player = lastPlayer();
+  const child = actor.getSnapshot().children.audio;
+  if (!child) {
+    throw new Error('Audio actor was not invoked');
+  }
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  player.emit(makeStatus({ playing: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+
+  actor.stop();
+  expect(player.pauseCalls).toBe(1);
+  expect(player.releaseCalls).toBe(1);
+  expect(player.lifecycle).toEqual(['play', 'listener.remove', 'pause', 'player.release']);
+});
+
+test('removes the listener and releases the player on stop without later events', async () => {
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
   const audioLogic = await loadAudio();
@@ -481,10 +514,11 @@ test('removes the listener and the player on stop without later events', async (
 
   actor.stop();
   await vi.waitFor(() => {
-    expect(player.lifecycle).toEqual(['listener.remove', 'player.remove']);
+    expect(player.lifecycle).toEqual(['listener.remove', 'pause', 'player.release']);
   });
   expect(player.listeners.size).toBe(0);
-  expect(player.removeCalls).toBe(1);
+  expect(player.pauseCalls).toBe(1);
+  expect(player.releaseCalls).toBe(1);
 
   modeGate.resolve();
   await settle();
