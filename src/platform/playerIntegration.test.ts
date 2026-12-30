@@ -278,7 +278,6 @@ test('plays both stored files and finishes through the real player machine', asy
   });
   expect(audioMock.state.players).toHaveLength(2);
   expect(firstPlayer.pauseCalls).toBe(1);
-  expect(firstPlayer.releaseCalls).toBe(1);
   const secondPlayer = playerAt(1);
   expect(secondPlayer.source).toBe(secondUri);
   expect(secondPlayer.playCalls).toBe(0);
@@ -305,7 +304,6 @@ test('plays both stored files and finishes through the real player machine', asy
   });
   expect(actor.getSnapshot().children.audio).toBeUndefined();
   expect(secondPlayer.pauseCalls).toBe(1);
-  expect(secondPlayer.releaseCalls).toBe(1);
   expect(secondPlayer.listeners.size).toBe(0);
 
   actor.send({ type: 'play' });
@@ -314,11 +312,10 @@ test('plays both stored files and finishes through the real player machine', asy
   });
   const restartedPlayer = playerAt(2);
   expect(restartedPlayer.source).toBe(firstUri);
-  expect(restartedPlayer.releaseCalls).toBe(0);
+  expect(restartedPlayer.pauseCalls).toBe(0);
   actor.stop();
   await vi.waitFor(() => {
     expect(restartedPlayer.pauseCalls).toBe(1);
-    expect(restartedPlayer.releaseCalls).toBe(1);
   });
   expect(restartedPlayer.listeners.size).toBe(0);
 });

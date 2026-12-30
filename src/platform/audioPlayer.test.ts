@@ -1,5 +1,5 @@
 import type { EventSubscription } from 'expo';
-import type { AudioMode, AudioSource, AudioStatus } from 'expo-audio';
+import type { AudioMode, AudioPlayerOptions, AudioSource, AudioStatus } from 'expo-audio';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, setup, types, waitFor } from 'xstate';
 import type { AudioEvent } from '../player/audioProtocol.ts';
@@ -11,14 +11,16 @@ const audioMock = vi.hoisted(() => {
     readonly id = 'fake-player';
     readonly lifecycle: Array<string> = [];
     readonly listeners = new Set<StatusListener>();
+    readonly options: AudioPlayerOptions | undefined;
     readonly source: AudioSource;
     playCalls = 0;
     pauseCalls = 0;
     releaseCalls = 0;
     removeCalls = 0;
 
-    constructor(source: AudioSource) {
+    constructor(source: AudioSource, options?: AudioPlayerOptions) {
       this.source = source;
+      this.options = options;
     }
 
     addListener(eventName: 'playbackStatusUpdate', listener: StatusListener): EventSubscription {
@@ -74,8 +76,8 @@ const audioMock = vi.hoisted(() => {
   };
 
   const module = {
-    createAudioPlayer: (source: AudioSource) => {
-      const player = new FakeAudioPlayer(source);
+    createAudioPlayer: (source: AudioSource, options?: AudioPlayerOptions) => {
+      const player = new FakeAudioPlayer(source, options);
       state.players.push(player);
       return player;
     },
@@ -390,6 +392,7 @@ test('sends play and pause commands to the player', async () => {
   }
 
   expect(player.source).toBe(uri);
+  expect(player.options).toEqual({ keepAudioSessionActive: true });
   child.send({ type: 'audio.play' });
   await vi.waitFor(() => {
     expect(player.playCalls).toBe(1);
@@ -486,13 +489,19 @@ test('stopping the actor while playing pauses the player immediately', async () 
     timeout: 1000,
   });
 
-  actor.stop();
-  expect(player.pauseCalls).toBe(1);
-  expect(player.releaseCalls).toBe(1);
-  expect(player.lifecycle).toEqual(['play', 'listener.remove', 'pause', 'player.release']);
+  vi.useFakeTimers();
+  try {
+    actor.stop();
+    expect(player.pauseCalls).toBe(1);
+    expect(player.lifecycle).toEqual(['play', 'listener.remove', 'pause']);
+    vi.advanceTimersByTime(5000);
+    expect(player.releaseCalls).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
-test('removes the listener and releases the player on stop without later events', async () => {
+test('releases the old player after the delay and sends no later events', async () => {
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
   const audioLogic = await loadAudio();
@@ -512,13 +521,26 @@ test('removes the listener and releases the player on stop without later events'
   }
   child.send({ type: 'audio.play' });
 
-  actor.stop();
-  await vi.waitFor(() => {
+  vi.useFakeTimers();
+  try {
+    actor.stop();
+    expect(player.pauseCalls).toBe(1);
+    expect(player.releaseCalls).toBe(0);
+    expect(player.lifecycle).toEqual(['listener.remove', 'pause']);
+
+    vi.advanceTimersByTime(4999);
+    expect(player.releaseCalls).toBe(0);
+
+    vi.advanceTimersByTime(1);
+    expect(player.releaseCalls).toBe(1);
     expect(player.lifecycle).toEqual(['listener.remove', 'pause', 'player.release']);
-  });
+
+    vi.advanceTimersByTime(10_000);
+    expect(player.releaseCalls).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
   expect(player.listeners.size).toBe(0);
-  expect(player.pauseCalls).toBe(1);
-  expect(player.releaseCalls).toBe(1);
 
   modeGate.resolve();
   await settle();

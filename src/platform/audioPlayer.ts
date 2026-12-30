@@ -9,6 +9,8 @@ import { File } from 'expo-file-system';
 import { createCallbackLogic } from 'xstate';
 import type { AudioCommand } from '../player/audioProtocol.ts';
 
+const releaseDelayMs = 5000;
+
 let audioModePromise: Promise<void> | undefined;
 
 function ensureAudioMode(): Promise<void> {
@@ -31,7 +33,7 @@ export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
 
     let player: AudioPlayer;
     try {
-      player = createAudioPlayer(input.uri);
+      player = createAudioPlayer(input.uri, { keepAudioSessionActive: true });
     } catch {
       sendBack({ type: 'audio.failed' });
       return;
@@ -91,7 +93,9 @@ export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
       wantsToPlay = false;
       subscription.remove();
       player.pause();
-      player.release();
+      setTimeout(() => {
+        player.release();
+      }, releaseDelayMs);
     };
   },
 );
