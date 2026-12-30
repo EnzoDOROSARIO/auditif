@@ -1,4 +1,5 @@
 import { createAsyncLogic, createCallbackLogic, setup, types } from 'xstate';
+import type { SnapshotFrom } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import type { AudioCommand, AudioInput } from './audioProtocol.ts';
 import type { RestoredPlayback } from './savedPlayback.ts';
@@ -352,3 +353,10 @@ export const playerMachine = setup({
 });
 
 export type PlayerMachine = typeof playerMachine;
+
+export function showsPauseButton(snapshot: SnapshotFrom<PlayerMachine>): boolean {
+  return (
+    snapshot.matches({ openChapter: { playback: 'starting' } }) ||
+    snapshot.matches({ openChapter: { playback: 'playing' } })
+  );
+}

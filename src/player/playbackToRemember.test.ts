@@ -84,9 +84,14 @@ test('leaves the saved playback alone while restoring', () => {
   actor.stop();
 });
 
-test('leaves the saved playback alone when the duration is not known yet', () => {
+test('remembers an open chapter before the duration is known', () => {
   const actor = openChapter();
-  expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
+  expect(playbackToRemember(actor.getSnapshot())).toEqual({
+    bookId: book.id,
+    chapterIndex: 0,
+    duration: null,
+    position: 0,
+  });
 });
 
 test('leaves the saved playback alone while dragging the seek bar', () => {

@@ -2,6 +2,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { chaptersMachine } from '../../../chapters/chaptersMachine.ts';
 import { ChaptersScreen } from '../../../chapters/ChaptersScreen.tsx';
 import { loadBook } from '../../../platform/bookStorage.ts';
+import { PlayerContext } from '../../../player/PlayerContext.ts';
+import { useResumeBar } from '../../../player/useResumeBar.tsx';
 
 const machine = chaptersMachine.provide({ actors: { loadBook } });
 const singular = () => 'player';
@@ -9,6 +11,8 @@ const singular = () => 'player';
 export default function ChaptersRoute() {
   const { bookId } = useLocalSearchParams<{ bookId: string }>();
   const router = useRouter();
+  const player = PlayerContext.useActorRef();
+  const resumeBar = useResumeBar();
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -24,15 +28,11 @@ export default function ChaptersRoute() {
       key={bookId}
       machine={machine}
       onBack={handleBack}
-      onOpenChapter={(chapterIndex) =>
-        router.push(
-          {
-            params: { bookId, chapterIndex: String(chapterIndex) },
-            pathname: '/book/[bookId]/[chapterIndex]',
-          },
-          { dangerouslySingular: singular },
-        )
-      }
+      onOpenChapter={(book, chapterIndex) => {
+        player.send({ book, chapterIndex, type: 'chapter.opened' });
+        router.push('/player', { dangerouslySingular: singular });
+      }}
+      resumeBar={resumeBar}
     />
   );
 }

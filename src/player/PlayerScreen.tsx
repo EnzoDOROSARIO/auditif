@@ -12,6 +12,7 @@ import colors from '../ui/colors.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
 import { formatPlaybackTime } from './formatPlaybackTime.ts';
 import type { PlayerMachine } from './playerMachine.ts';
+import { showsPauseButton } from './playerMachine.ts';
 
 type PlayerScreenProps = {
   readonly onBack: () => void;
@@ -76,9 +77,7 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
   const snapshot = useSelector(player, (current) => current);
   const book = snapshot.context.book;
   const chapter = book?.chapters[snapshot.context.chapterIndex] ?? null;
-  const isPause =
-    snapshot.matches({ openChapter: { playback: 'starting' } }) ||
-    snapshot.matches({ openChapter: { playback: 'playing' } });
+  const isPause = showsPauseButton(snapshot);
   const duration = snapshot.context.duration;
   const position = snapshot.context.position;
   const seekDisabled =

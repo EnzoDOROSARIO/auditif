@@ -3,6 +3,7 @@ import { libraryMachine } from '../library/libraryMachine.ts';
 import { LibraryScreen } from '../library/LibraryScreen.tsx';
 import { importFolder, loadBooks } from '../platform/bookStorage.ts';
 import { pickFolder } from '../platform/folderPicker.ts';
+import { useResumeBar } from '../player/useResumeBar.tsx';
 
 const machine = libraryMachine.provide({
   actors: { importFolder, loadBooks, pickFolder },
@@ -10,6 +11,7 @@ const machine = libraryMachine.provide({
 const singular = () => 'chapterList';
 
 export default function Index() {
+  const resumeBar = useResumeBar();
   return (
     <LibraryScreen
       machine={machine}
@@ -19,6 +21,7 @@ export default function Index() {
           { dangerouslySingular: singular },
         )
       }
+      resumeBar={resumeBar}
     />
   );
 }
