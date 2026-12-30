@@ -153,6 +153,34 @@ test('shows a quiet line when folder selection is cancelled', async () => {
   expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
 });
 
+test('keeps the import button and empty guidance while the folder picker is open', async () => {
+  const pick = deferred<FolderPickResult>();
+  let pickCalls = 0;
+  const screen = renderLibrary({
+    pickFolder: () => {
+      pickCalls += 1;
+      return pick.promise;
+    },
+  });
+
+  await waitFor(() => {
+    expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
+  });
+
+  screen.press('button', 'Import a folder');
+  await waitFor(() => {
+    expect(pickCalls).toBe(1);
+  });
+
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
+  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+
+  pick.resolve({ kind: 'cancelled' });
+  await waitFor(() => {
+    expect(screen.getByText(CANCELLED_MESSAGE)).toBeTruthy();
+  });
+});
+
 test('explains when the picked folder contains no audio', async () => {
   const screen = renderLibrary({
     loadBooks: async () => [],

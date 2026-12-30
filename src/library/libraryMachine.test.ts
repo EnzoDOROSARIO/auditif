@@ -186,9 +186,9 @@ test('shows importFailed when picking a folder fails', async () => {
   expect(actor.getSnapshot().context.books).toEqual(books);
 });
 
-test('imports a folder, adds the new book sorted by title, and clears the picked folder', async () => {
-  const books = [makeBook('zebra', 'Zebra'), makeBook('middle', 'Middle')];
-  const newBook = makeBook('alpha', 'Alpha');
+test('imports a folder, adds the new book in listening order, and clears the picked folder', async () => {
+  const books = [makeBook('two', 'Tome 2'), makeBook('one', 'Tome 1')];
+  const newBook = makeBook('ten', 'Tome 10');
   const folder = makeFolder('Imported folder');
   const importResult = deferred<Book>();
   let importedFolder: PickedAudioFolder | null = null;
@@ -211,7 +211,7 @@ test('imports a folder, adds the new book sorted by title, and clears the picked
   const snapshot = await waitFor(actor, (state) => state.matches('browsing.idle'), {
     timeout: 1000,
   });
-  expect(snapshot.context.books.map((book) => book.title)).toEqual(['Alpha', 'Middle', 'Zebra']);
+  expect(snapshot.context.books.map((book) => book.title)).toEqual(['Tome 1', 'Tome 2', 'Tome 10']);
   expect(snapshot.context.pickedFolder).toBeNull();
 });
 

@@ -1,16 +1,12 @@
 import Svg, { Path } from 'react-native-svg';
 import colors from './colors.ts';
 
-type FolderPlusIconProps = {
-  readonly color?: string;
-};
-
-export function FolderPlusIcon({ color = colors.text }: FolderPlusIconProps) {
+export function FolderPlusIcon() {
   return (
     <Svg
       fill="none"
       height={24}
-      stroke={color}
+      stroke={colors.background}
       strokeLinecap="round"
       strokeLinejoin="round"
       strokeWidth={1.5}

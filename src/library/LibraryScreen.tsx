@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Book } from '../books/Book.ts';
-import colors from '../ui/colors.ts';
 import { FolderPlusIcon } from '../ui/FolderPlusIcon.tsx';
 import { libraryMachine } from './libraryMachine.ts';
 
@@ -110,7 +109,7 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
                 </fbt>
               </Text>
             </View>
-          ) : snapshot.matches('browsing.idle') ? (
+          ) : snapshot.matches('browsing.idle') || snapshot.matches('pickingFolder') ? (
             <View className="flex-1 justify-center pb-16">
               <Text className="text-lg text-foreground/70">
                 <fbt desc="Empty library message explaining there are no books and what to do next">
@@ -165,9 +164,9 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
                 <fbt desc="Button that retries loading the library">Try again</fbt>
               </Text>
             </PrimaryButton>
-          ) : snapshot.matches('browsing') ? (
+          ) : snapshot.matches('browsing') || snapshot.matches('pickingFolder') ? (
             <PrimaryButton onPress={() => send({ type: 'import' })}>
-              <FolderPlusIcon color={colors.background} />
+              <FolderPlusIcon />
               <Text className="text-base font-semibold text-background">
                 <fbt desc="Primary button to import a folder of audiobooks">Import a folder</fbt>
               </Text>

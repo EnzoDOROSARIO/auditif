@@ -1,5 +1,6 @@
 import { createAsyncLogic, setup, types } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import { sortInListeningOrder } from '../books/listeningOrder.ts';
 import type { FolderPickResult, PickedAudioFolder } from './PickedFolder.ts';
 
 type NoPayload = Record<never, never>;
@@ -77,9 +78,9 @@ export const libraryMachine = setup({
         input: ({ context }) => context.pickedFolder,
         onDone: ({ context, event }) => ({
           context: {
-            books: [...context.books, event.output].sort((left, right) =>
-              left.title.localeCompare(right.title),
-            ),
+            books: sortInListeningOrder(
+              [...context.books, event.output].map((book) => ({ book, name: book.title })),
+            ).map(({ book }) => book),
             pickedFolder: null,
           },
           target: 'browsing.idle',
