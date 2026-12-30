@@ -97,7 +97,9 @@ export const playerMachine = setup({
         'audio.fileMissing': { target: 'fileMissing' },
         'audio.finished': ({ context, self }) => {
           const current = self.getSnapshot();
+          const paused = current.matches({ openTrack: 'paused' });
           if (
+            !paused &&
             !current.matches({ openTrack: 'playing' }) &&
             !current.matches({ openTrack: 'interrupted' })
           ) {
@@ -108,7 +110,7 @@ export const playerMachine = setup({
             return {
               context: { trackIndex: nextIndex },
               reenter: true,
-              target: '.starting',
+              target: paused ? '.opening' : '.starting',
             };
           }
           return { target: 'finished' };

@@ -198,7 +198,6 @@ test('ignores audio already loaded and pause events while paused', async () => {
 
   player.actor.send({ type: 'audio.loaded' });
   player.actor.send({ type: 'audio.stopped' });
-  player.actor.send({ type: 'audio.finished' });
   player.actor.send({ type: 'pause' });
   player.actor.send({ type: 'retry' });
   expect(player.actor.getSnapshot().matches({ openTrack: 'paused' })).toBe(true);
@@ -359,7 +358,7 @@ test('advances and finishes from interrupted as well', async () => {
   ]);
 });
 
-test('ignores audio.finished outside playing and interrupted', async () => {
+test('ignores audio.finished in opening and starting', async () => {
   const player = await openBook();
 
   player.actor.send({ type: 'audio.finished' });
@@ -370,12 +369,55 @@ test('ignores audio.finished outside playing and interrupted', async () => {
   player.actor.send({ type: 'audio.finished' });
   expect(player.actor.getSnapshot().matches({ openTrack: 'starting' })).toBe(true);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
+});
 
+test('moves to the next file without sound when audio.finished arrives while paused', async () => {
+  const player = await openAt('paused');
+
+  player.actor.send({ type: 'audio.finished' });
+
+  const opening = player.actor.getSnapshot();
+  expect(opening.matches({ openTrack: 'opening' })).toBe(true);
+  if (!opening.matches('openTrack')) {
+    throw new Error('Expected an open track');
+  }
+  expect(opening.context.trackIndex).toBe(1);
+  expect(player.audio.lifecycle).toEqual([
+    `open:${firstUri}`,
+    `close:${firstUri}`,
+    `open:${secondUri}`,
+  ]);
+  expect(player.audio.activeCount()).toBe(1);
+  expect(player.audio.currentUri()).toBe(secondUri);
+  expect(player.audio.commands).toEqual([]);
+
+  player.actor.send({ type: 'audio.loaded' });
+  expect(player.actor.getSnapshot().matches({ openTrack: 'paused' })).toBe(true);
+  expect(player.audio.commands).toEqual([]);
+});
+
+test('finishes when audio.finished arrives while paused on the last file', async () => {
+  const player = await openAt('playing');
+  player.actor.send({ type: 'audio.finished' });
   player.actor.send({ type: 'pause' });
   player.actor.send({ type: 'audio.loaded' });
-  player.actor.send({ type: 'audio.finished' });
   expect(player.actor.getSnapshot().matches({ openTrack: 'paused' })).toBe(true);
-  expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
+  if (!player.actor.getSnapshot().matches('openTrack')) {
+    throw new Error('Expected an open track');
+  }
+  expect(player.actor.getSnapshot().context.trackIndex).toBe(1);
+
+  player.actor.send({ type: 'audio.finished' });
+
+  expect(player.actor.getSnapshot().matches('finished')).toBe(true);
+  expect(player.audio.activeCount()).toBe(0);
+  expect(player.audio.lifecycle).toEqual([
+    `open:${firstUri}`,
+    `close:${firstUri}`,
+    `open:${secondUri}`,
+    `close:${secondUri}`,
+  ]);
+  expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
 });
 
 test('finishes after the last file and play starts again from the first file', async () => {
