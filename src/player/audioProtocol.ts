@@ -13,7 +13,7 @@ export type AudioEvent =
   | { readonly type: 'audio.loaded' }
   | { readonly duration: number; readonly position: number; readonly type: 'audio.progress' }
   | { readonly type: 'audio.resumedFromNotification' }
-  | { readonly type: 'audio.seeked' }
+  | { readonly position: number; readonly type: 'audio.seeked' }
   | { readonly type: 'audio.started' }
   | { readonly type: 'audio.stopped' } // sound stopped without the file being finished
   | { readonly type: 'audio.finished' }

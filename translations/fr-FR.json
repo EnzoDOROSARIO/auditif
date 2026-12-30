@@ -34,6 +34,28 @@
       ],
       "types": []
     },
+    "Ok+4oROptdaHhC+mIK6uBA==": {
+      "description": "Accessibility label for the button that jumps back 15 seconds on the player screen",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Reculer de 15 secondes",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "l4BPRm1ROVgfUK6zGIE2Vg==": {
+      "description": "Accessibility label for the button that jumps forward 15 seconds on the player screen",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Avancer de 15 secondes",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
     "pYK6hsJc5H+r3nS7ph84vw==": {
       "description": "Message when the opened book is no longer in the library",
       "tokens": [],

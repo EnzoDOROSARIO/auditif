@@ -48,6 +48,30 @@ function PlayPauseButton({
   );
 }
 
+function SkipButton({
+  disabled,
+  icon,
+  label,
+  onPress,
+}: {
+  readonly disabled: boolean;
+  readonly icon: 'fast-forward-15' | 'rewind-15';
+  readonly label: string;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      className="size-16 items-center justify-center rounded-full active:bg-muted disabled:opacity-40"
+      disabled={disabled}
+      onPress={onPress}
+    >
+      <MaterialCommunityIcons aria-hidden color={colors.text} name={icon} size={36} />
+    </Pressable>
+  );
+}
+
 export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerScreenProps) {
   const insets = useSafeAreaInsets();
   const [snapshot, send] = useActor(machine, { input: { bookId, chapterIndex } });
@@ -58,7 +82,7 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
     snapshot.matches({ openChapter: { playback: 'playing' } });
   const duration = snapshot.context.duration;
   const position = snapshot.context.position;
-  const seekBarDisabled = duration === null || snapshot.matches('finished');
+  const seekDisabled = duration === null || snapshot.matches('finished');
 
   let content: ReactNode = null;
   if (snapshot.matches('bookMissing')) {
@@ -124,7 +148,7 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
                 'Playback position',
                 'Accessibility label for the playback position slider on the player screen',
               )}
-              disabled={seekBarDisabled}
+              disabled={seekDisabled}
               maximumTrackTintColor={colors.track}
               maximumValue={duration ?? 1}
               minimumTrackTintColor={colors.accent}
@@ -139,10 +163,30 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
             {duration === null ? '' : formatPlaybackTime(position, duration)}
           </Text>
         </View>
-        <PlayPauseButton
-          isPause={isPause}
-          onPress={() => send({ type: isPause ? 'pause' : 'play' })}
-        />
+        <View className="flex-row items-center justify-center gap-6">
+          <SkipButton
+            disabled={seekDisabled}
+            icon="rewind-15"
+            label={fbs(
+              'Back 15 seconds',
+              'Accessibility label for the button that jumps back 15 seconds on the player screen',
+            )}
+            onPress={() => send({ seconds: -15, type: 'skipButton.pressed' })}
+          />
+          <PlayPauseButton
+            isPause={isPause}
+            onPress={() => send({ type: isPause ? 'pause' : 'play' })}
+          />
+          <SkipButton
+            disabled={seekDisabled}
+            icon="fast-forward-15"
+            label={fbs(
+              'Forward 15 seconds',
+              'Accessibility label for the button that jumps forward 15 seconds on the player screen',
+            )}
+            onPress={() => send({ seconds: 15, type: 'skipButton.pressed' })}
+          />
+        </View>
       </>
     );
   }

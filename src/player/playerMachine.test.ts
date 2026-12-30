@@ -842,7 +842,7 @@ test('dragging follows the value, ignores progress, and seeks to the last value 
       1,
     );
 
-    player.actor.send({ type: 'audio.seeked' });
+    player.actor.send({ position: 55, type: 'audio.seeked' });
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'following' } })).toBe(
       true,
     );
@@ -873,7 +873,7 @@ for (const substate of ['paused', 'playing'] as const) {
         { position: 30, type: 'audio.seek', uri: firstUri },
       ]);
 
-      player.actor.send({ type: 'audio.seeked' });
+      player.actor.send({ position: 30, type: 'audio.seeked' });
       expect(player.actor.getSnapshot().matches({ openChapter: { playback: substate } })).toBe(
         true,
       );
@@ -898,7 +898,7 @@ test('dragging while seeking starts a new delay and ignores audio.seeked while d
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
     expect(player.actor.getSnapshot().context.position).toBe(60);
 
-    player.actor.send({ type: 'audio.seeked' });
+    player.actor.send({ position: 30, type: 'audio.seeked' });
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
 
     vi.advanceTimersByTime(249);
@@ -910,6 +910,22 @@ test('dragging while seeking starts a new delay and ignores audio.seeked while d
       { position: 30, type: 'audio.seek', uri: firstUri },
       { position: 60, type: 'audio.seek', uri: firstUri },
     ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('an audio.seeked for another position keeps seeking', async () => {
+  const player = await openAtSeekBar(10, 100);
+  vi.useFakeTimers();
+  try {
+    player.actor.send({ position: 55, type: 'seekBar.dragged' });
+    vi.advanceTimersByTime(250);
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
+
+    player.actor.send({ position: 54, type: 'audio.seeked' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
+    expect(player.actor.getSnapshot().context.position).toBe(55);
   } finally {
     vi.useRealTimers();
   }

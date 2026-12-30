@@ -132,12 +132,13 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
         wantsToPlay = false;
         player.pause();
       } else {
+        const position = command.position;
         const notifySeeked = () => {
           if (!stopped) {
-            sendBack({ type: 'audio.seeked' });
+            sendBack({ position, type: 'audio.seeked' });
           }
         };
-        void player.seekTo(command.position).then(notifySeeked, notifySeeked);
+        void player.seekTo(position).then(notifySeeked, notifySeeked);
       }
     });
 

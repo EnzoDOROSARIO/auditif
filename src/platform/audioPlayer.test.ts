@@ -217,7 +217,7 @@ function createHarness(audioLogic: AudioLogic, input: AudioInput) {
         'audio.loaded': types<Record<string, never>>(),
         'audio.progress': types<{ duration: number; position: number }>(),
         'audio.resumedFromNotification': types<Record<string, never>>(),
-        'audio.seeked': types<Record<string, never>>(),
+        'audio.seeked': types<{ position: number }>(),
         'audio.started': types<Record<string, never>>(),
         'audio.stopped': types<Record<string, never>>(),
       },
@@ -249,7 +249,7 @@ function createHarness(audioLogic: AudioLogic, input: AudioInput) {
           }),
           'audio.resumedFromNotification': ({ context }) =>
             appendEvent(context, { type: 'audio.resumedFromNotification' }),
-          'audio.seeked': ({ context }) => appendEvent(context, { type: 'audio.seeked' }),
+          'audio.seeked': ({ context, event }) => appendEvent(context, event),
           'audio.started': ({ context }) => appendEvent(context, { type: 'audio.started' }),
           'audio.stopped': ({ context }) => appendEvent(context, { type: 'audio.stopped' }),
         },
@@ -978,7 +978,7 @@ test('seeks the player and sends audio.seeked when the promise resolves without 
   await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
     timeout: 1000,
   });
-  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.seeked' }]);
+  expect(actor.getSnapshot().context.events).toEqual([{ position: 42.5, type: 'audio.seeked' }]);
   expect(player.playCalls).toBe(0);
   expect(player.pauseCalls).toBe(0);
   actor.stop();
@@ -997,7 +997,7 @@ test('sends audio.seeked when the seek promise rejects', async () => {
   await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
     timeout: 1000,
   });
-  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.seeked' }]);
+  expect(actor.getSnapshot().context.events).toEqual([{ position: 10, type: 'audio.seeked' }]);
   expect(player.playCalls).toBe(0);
   expect(player.pauseCalls).toBe(0);
   actor.stop();

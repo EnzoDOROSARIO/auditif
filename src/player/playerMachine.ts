@@ -38,13 +38,14 @@ export const playerMachine = setup({
       'audio.loaded': types<NoPayload>(),
       'audio.progress': types<{ duration: number; position: number }>(),
       'audio.resumedFromNotification': types<NoPayload>(),
-      'audio.seeked': types<NoPayload>(),
+      'audio.seeked': types<{ position: number }>(),
       'audio.started': types<NoPayload>(),
       'audio.stopped': types<NoPayload>(),
       pause: types<NoPayload>(),
       play: types<NoPayload>(),
       retry: types<NoPayload>(),
       'seekBar.dragged': types<{ position: number }>(),
+      'skipButton.pressed': types<{ seconds: -15 | 15 }>(),
     },
     input: types<{ bookId: string; chapterIndex: number }>(),
   },
@@ -220,6 +221,16 @@ export const playerMachine = setup({
         },
         seekBar: {
           initial: 'durationUnknown',
+          on: {
+            'skipButton.pressed': ({ children, context, event }, enq) => {
+              if (context.duration === null) {
+                return;
+              }
+              const position = clampPosition(context.position + event.seconds, context.duration);
+              enq.sendTo(children.audio, { position, type: 'audio.seek' });
+              return { context: { position }, target: '.seeking' };
+            },
+          },
           states: {
             dragging: {
               after: {
@@ -267,7 +278,11 @@ export const playerMachine = setup({
             },
             seeking: {
               on: {
-                'audio.seeked': { target: 'following' },
+                'audio.seeked': ({ context, event }) => {
+                  if (event.position === context.position) {
+                    return { target: 'following' };
+                  }
+                },
                 'seekBar.dragged': ({ context, event }) => ({
                   context: { position: clampPosition(event.position, context.duration) },
                   target: 'dragging',

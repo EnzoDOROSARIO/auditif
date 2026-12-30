@@ -556,7 +556,7 @@ test('several changes update time at once, ignore progress, and seek once after 
     expect(getSlider(screen).value).toBe('50');
     expect(screen.getByText('0:50 / 1:40')).toBeTruthy();
 
-    sendAudio(screen.audio, { type: 'audio.seeked' });
+    sendAudio(screen.audio, { position: 50, type: 'audio.seeked' });
     sendAudio(screen.audio, { duration: 100, position: 61, type: 'audio.progress' });
     expect(getSlider(screen).value).toBe('61');
     expect(screen.getByText('1:01 / 1:40')).toBeTruthy();
@@ -587,7 +587,7 @@ test('seeking while paused keeps it paused with no play or pause command', async
     ]);
     expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
 
-    sendAudio(screen.audio, { type: 'audio.seeked' });
+    sendAudio(screen.audio, { position: 25, type: 'audio.seeked' });
     expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
     expect(screen.audio.commands.slice(commandsBefore)).toEqual([
       { position: 25, type: 'audio.seek', uri: firstUri },
@@ -651,6 +651,239 @@ test('a value at the very end seeks to the end and the next chapter starts empty
   } finally {
     vi.useRealTimers();
   }
+});
+
+test('back and forward move the time and the bar at once, send one seek each, ignore progress until the matching audio.seeked, then follow it', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 40, type: 'audio.progress' });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    screen.press('button', 'Back 15 seconds');
+    expect(getSlider(screen).value).toBe('25');
+    expect(screen.getByText('0:25 / 1:40')).toBeTruthy();
+    expect(seekCommands(screen)).toEqual([{ position: 25, type: 'audio.seek', uri: firstUri }]);
+
+    sendAudio(screen.audio, { duration: 100, position: 5, type: 'audio.progress' });
+    expect(getSlider(screen).value).toBe('25');
+    expect(screen.getByText('0:25 / 1:40')).toBeTruthy();
+
+    sendAudio(screen.audio, { position: 25, type: 'audio.seeked' });
+    sendAudio(screen.audio, { duration: 100, position: 26, type: 'audio.progress' });
+    expect(getSlider(screen).value).toBe('26');
+    expect(screen.getByText('0:26 / 1:40')).toBeTruthy();
+
+    screen.press('button', 'Forward 15 seconds');
+    expect(getSlider(screen).value).toBe('41');
+    expect(screen.getByText('0:41 / 1:40')).toBeTruthy();
+    expect(seekCommands(screen)).toEqual([
+      { position: 25, type: 'audio.seek', uri: firstUri },
+      { position: 41, type: 'audio.seek', uri: firstUri },
+    ]);
+
+    sendAudio(screen.audio, { duration: 100, position: 0, type: 'audio.progress' });
+    expect(getSlider(screen).value).toBe('41');
+
+    sendAudio(screen.audio, { position: 41, type: 'audio.seeked' });
+    sendAudio(screen.audio, { duration: 100, position: 42, type: 'audio.progress' });
+    expect(getSlider(screen).value).toBe('42');
+    expect(screen.getByText('0:42 / 1:40')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('pressing back three times from 0:20 in chapter 2 gives 0:05, 0:00, 0:00 without seeking below zero or leaving the chapter', async () => {
+  const screen = renderPlayer({ chapterIndex: 1 });
+  await screen.findByText(book.chapters[1].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 20, type: 'audio.progress' });
+  expect(screen.getByText('0:20 / 1:40')).toBeTruthy();
+
+  screen.press('button', 'Back 15 seconds');
+  expect(screen.getByText('0:05 / 1:40')).toBeTruthy();
+  screen.press('button', 'Back 15 seconds');
+  expect(screen.getByText('0:00 / 1:40')).toBeTruthy();
+  screen.press('button', 'Back 15 seconds');
+  expect(screen.getByText('0:00 / 1:40')).toBeTruthy();
+
+  expect(seekCommands(screen)).toEqual([
+    { position: 5, type: 'audio.seek', uri: secondUri },
+    { position: 0, type: 'audio.seek', uri: secondUri },
+    { position: 0, type: 'audio.seek', uri: secondUri },
+  ]);
+  expect(screen.getByText(book.chapters[1].name)).toBeTruthy();
+  expect(screen.queryByText(book.chapters[0].name)).toBeNull();
+  expect(screen.audio.lifecycle).toEqual([`open:${secondUri}`]);
+});
+
+test('forward five seconds before the end lands on the duration and the next chapter starts empty with its own progress', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 95, type: 'audio.progress' });
+  expect(screen.getByText('1:35 / 1:40')).toBeTruthy();
+
+  screen.press('button', 'Forward 15 seconds');
+  expect(getSlider(screen).value).toBe('100');
+  expect(screen.getByText('1:40 / 1:40')).toBeTruthy();
+  expect(seekCommands(screen)).toEqual([{ position: 100, type: 'audio.seek', uri: firstUri }]);
+
+  sendAudio(screen.audio, { type: 'audio.finished' });
+  expect(screen.getByText(book.chapters[1].name)).toBeTruthy();
+  const nextSlider = getSlider(screen);
+  expect(nextSlider.disabled).toBe(true);
+  expect(nextSlider.value).toBe('0');
+  expect(nextSlider.max).toBe('1');
+  expect(screen.queryByText(timePattern)).toBeNull();
+
+  sendAudio(screen.audio, { duration: 200, position: 5, type: 'audio.progress' });
+  expect(nextSlider.disabled).toBe(false);
+  expect(nextSlider.value).toBe('5');
+  expect(nextSlider.max).toBe('200');
+  expect(screen.getByText('0:05 / 3:20')).toBeTruthy();
+  expect(seekCommands(screen)).toEqual([{ position: 100, type: 'audio.seek', uri: firstUri }]);
+});
+
+test('pressing back and forward while playing or paused keeps the play state and sends no play or pause', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 300, position: 100, type: 'audio.progress' });
+
+  screen.press('button', 'Back 15 seconds');
+  expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
+  expect(screen.audio.commands.filter((command) => command.type !== 'audio.seek')).toEqual([
+    { type: 'audio.play', uri: firstUri },
+  ]);
+
+  screen.press('button', 'Pause');
+  screen.press('button', 'Forward 15 seconds');
+  expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
+  expect(screen.audio.commands.filter((command) => command.type !== 'audio.seek')).toEqual([
+    { type: 'audio.play', uri: firstUri },
+    { type: 'audio.pause', uri: firstUri },
+  ]);
+});
+
+test('three fast presses back add up while nothing is confirmed, and a late audio.seeked and progress from the first jump leave the time at 0:55', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 300, position: 100, type: 'audio.progress' });
+  expect(screen.getByText('1:40 / 5:00')).toBeTruthy();
+
+  screen.press('button', 'Back 15 seconds');
+  screen.press('button', 'Back 15 seconds');
+  screen.press('button', 'Back 15 seconds');
+  expect(screen.getByText('0:55 / 5:00')).toBeTruthy();
+  expect(seekCommands(screen)).toEqual([
+    { position: 85, type: 'audio.seek', uri: firstUri },
+    { position: 70, type: 'audio.seek', uri: firstUri },
+    { position: 55, type: 'audio.seek', uri: firstUri },
+  ]);
+
+  sendAudio(screen.audio, { position: 85, type: 'audio.seeked' });
+  sendAudio(screen.audio, { duration: 300, position: 85, type: 'audio.progress' });
+  expect(getSlider(screen).value).toBe('55');
+  expect(screen.getByText('0:55 / 5:00')).toBeTruthy();
+
+  screen.press('button', 'Back 15 seconds');
+  expect(getSlider(screen).value).toBe('40');
+  expect(screen.getByText('0:40 / 5:00')).toBeTruthy();
+  expect(seekCommands(screen)).toEqual([
+    { position: 85, type: 'audio.seek', uri: firstUri },
+    { position: 70, type: 'audio.seek', uri: firstUri },
+    { position: 55, type: 'audio.seek', uri: firstUri },
+    { position: 40, type: 'audio.seek', uri: firstUri },
+  ]);
+});
+
+test('pressing forward during the drag delay jumps to 1:05 at once and cancels the pending drag seek', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    changeSlider(screen, '50');
+    expect(screen.getByText('0:50 / 1:40')).toBeTruthy();
+    expect(seekCommands(screen)).toEqual([]);
+
+    screen.press('button', 'Forward 15 seconds');
+    expect(screen.getByText('1:05 / 1:40')).toBeTruthy();
+    expect(seekCommands(screen)).toEqual([{ position: 65, type: 'audio.seek', uri: firstUri }]);
+
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(seekCommands(screen)).toEqual([{ position: 65, type: 'audio.seek', uri: firstUri }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a drag right after a press keeps 0:30 after the press audio.seeked arrives and the 250 ms wait ends', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    screen.press('button', 'Forward 15 seconds');
+    expect(seekCommands(screen)).toEqual([{ position: 25, type: 'audio.seek', uri: firstUri }]);
+
+    changeSlider(screen, '30');
+    expect(getSlider(screen).value).toBe('30');
+    sendAudio(screen.audio, { position: 25, type: 'audio.seeked' });
+    expect(getSlider(screen).value).toBe('30');
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(seekCommands(screen)).toEqual([
+      { position: 25, type: 'audio.seek', uri: firstUri },
+      { position: 30, type: 'audio.seek', uri: firstUri },
+    ]);
+    expect(getSlider(screen).value).toBe('30');
+    expect(screen.getByText('0:30 / 1:40')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('both skip buttons are disabled before the duration is known and after the last chapter and send no seek', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  const back = screen.getByRoleAndName('button', 'Back 15 seconds') as HTMLButtonElement;
+  const forward = screen.getByRoleAndName('button', 'Forward 15 seconds') as HTMLButtonElement;
+  expect(back.disabled).toBe(true);
+  expect(forward.disabled).toBe(true);
+  screen.press('button', 'Back 15 seconds');
+  screen.press('button', 'Forward 15 seconds');
+  expect(seekCommands(screen)).toEqual([]);
+
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
+  expect(back.disabled).toBe(false);
+  expect(forward.disabled).toBe(false);
+
+  sendAudio(screen.audio, { type: 'audio.finished' });
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 20, type: 'audio.progress' });
+  sendAudio(screen.audio, { type: 'audio.finished' });
+  expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
+  const finishedBack = screen.getByRoleAndName('button', 'Back 15 seconds') as HTMLButtonElement;
+  const finishedForward = screen.getByRoleAndName(
+    'button',
+    'Forward 15 seconds',
+  ) as HTMLButtonElement;
+  expect(finishedBack.disabled).toBe(true);
+  expect(finishedForward.disabled).toBe(true);
+  screen.press('button', 'Back 15 seconds');
+  screen.press('button', 'Forward 15 seconds');
+  expect(seekCommands(screen)).toEqual([]);
 });
 
 test('leaving the player during the wait sends no seek', async () => {
