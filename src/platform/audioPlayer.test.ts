@@ -16,7 +16,6 @@ const audioMock = vi.hoisted(() => {
     playCalls = 0;
     pauseCalls = 0;
     releaseCalls = 0;
-    removeCalls = 0;
 
     constructor(source: AudioSource, options?: AudioPlayerOptions) {
       this.source = source;
@@ -44,11 +43,6 @@ const audioMock = vi.hoisted(() => {
     pause(): void {
       this.pauseCalls += 1;
       this.lifecycle.push('pause');
-    }
-
-    remove(): void {
-      this.removeCalls += 1;
-      this.lifecycle.push('player.remove');
     }
 
     release(): void {
@@ -549,12 +543,28 @@ test('stopping the actor while playing pauses the player immediately', async () 
     timeout: 1000,
   });
 
+  actor.stop();
+  expect(player.pauseCalls).toBe(1);
+  expect(player.releaseCalls).toBe(1);
+  expect(player.lifecycle).toEqual(['play', 'listener.remove', 'pause', 'player.release']);
+});
+
+test('stopping the actor while loading releases the player immediately', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, uri);
+  actor.start();
+  const player = lastPlayer();
+
   vi.useFakeTimers();
   try {
     actor.stop();
     expect(player.pauseCalls).toBe(1);
-    expect(player.lifecycle).toEqual(['play', 'listener.remove', 'pause']);
-    vi.advanceTimersByTime(5000);
+    expect(player.releaseCalls).toBe(1);
+    expect(player.lifecycle).toEqual(['listener.remove', 'pause', 'player.release']);
+    expect(player.listeners.size).toBe(0);
+    vi.advanceTimersByTime(10_000);
     expect(player.releaseCalls).toBe(1);
   } finally {
     vi.useRealTimers();
@@ -580,6 +590,10 @@ test('releases the old player after the delay and sends no later events', async 
     throw new Error('Audio actor was not invoked');
   }
   child.send({ type: 'audio.play' });
+  player.emit(makeStatus({ didJustFinish: true, isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
+    timeout: 1000,
+  });
 
   vi.useFakeTimers();
   try {
@@ -607,5 +621,8 @@ test('releases the old player after the delay and sends no later events', async 
   expect(player.playCalls).toBe(0);
   player.emit(makeStatus({ playing: true }));
   await settle();
-  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.loaded' }]);
+  expect(actor.getSnapshot().context.events).toEqual([
+    { type: 'audio.loaded' },
+    { type: 'audio.finished' },
+  ]);
 });

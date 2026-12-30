@@ -42,6 +42,7 @@ export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
     }
 
     let loadedSent = false;
+    let finished = false;
     let wasPlaying = false;
 
     const handleStatus = (status: AudioStatus) => {
@@ -66,6 +67,7 @@ export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
       }
 
       if (status.didJustFinish) {
+        finished = true;
         sendBack({ type: 'audio.finished' });
       }
     };
@@ -95,9 +97,13 @@ export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
       wantsToPlay = false;
       subscription.remove();
       player.pause();
-      setTimeout(() => {
+      if (finished) {
+        setTimeout(() => {
+          player.release();
+        }, releaseDelayMs);
+      } else {
         player.release();
-      }, releaseDelayMs);
+      }
     };
   },
 );
