@@ -1,5 +1,13 @@
 import type { EventSubscription } from 'expo';
-import type { AudioMode, AudioSource, AudioStatus } from 'expo-audio';
+import type {
+  AudioLockScreenOptions,
+  AudioMetadata,
+  AudioMode,
+  AudioPlayerOptions,
+  AudioSource,
+  AudioStatus,
+} from 'expo-audio';
+import { Platform } from 'react-native';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, waitFor } from 'xstate';
 import { playerMachine } from '../player/playerMachine.ts';
@@ -12,13 +20,20 @@ const audioMock = vi.hoisted(() => {
 
   class FakeAudioPlayer {
     readonly listeners = new Set<StatusListener>();
+    readonly lockScreenCalls: Array<{
+      readonly active: boolean;
+      readonly metadata: AudioMetadata | undefined;
+      readonly options: AudioLockScreenOptions | undefined;
+    }> = [];
+    readonly options: AudioPlayerOptions | undefined;
     readonly source: AudioSource;
     pauseCalls = 0;
     playCalls = 0;
     releaseCalls = 0;
 
-    constructor(source: AudioSource) {
+    constructor(source: AudioSource, options?: AudioPlayerOptions) {
       this.source = source;
+      this.options = options;
     }
 
     addListener(eventName: 'playbackStatusUpdate', listener: StatusListener): EventSubscription {
@@ -41,6 +56,14 @@ const audioMock = vi.hoisted(() => {
       this.pauseCalls += 1;
     }
 
+    setActiveForLockScreen(
+      active: boolean,
+      metadata?: AudioMetadata,
+      options?: AudioLockScreenOptions,
+    ): void {
+      this.lockScreenCalls.push({ active, metadata, options });
+    }
+
     release(): void {
       this.releaseCalls += 1;
     }
@@ -57,8 +80,8 @@ const audioMock = vi.hoisted(() => {
   };
 
   const module = {
-    createAudioPlayer: (source: AudioSource) => {
-      const player = new FakeAudioPlayer(source);
+    createAudioPlayer: (source: AudioSource, options?: AudioPlayerOptions) => {
+      const player = new FakeAudioPlayer(source, options);
       state.players.push(player);
       return player;
     },
@@ -230,9 +253,44 @@ function storeBook(fileNames: ReadonlyArray<string>): void {
   fsMock.addFile(`${bookDirectory}/book.json`, JSON.stringify({ fileNames, title: 'Dune' }));
 }
 
+function setPlatform(os: 'android' | 'ios' | 'web'): void {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+}
+
+async function flushMicrotasks(): Promise<void> {
+  for (let index = 0; index < 10; index += 1) {
+    await Promise.resolve();
+  }
+}
+
+async function startFirstFile(): Promise<{
+  readonly actor: ReturnType<typeof createActor<typeof machine>>;
+  readonly firstPlayer: FakePlayer;
+}> {
+  fsMock.addFile(firstUri, 'one');
+  fsMock.addFile(secondUri, 'two');
+  storeBook(['001.mp3', '002.mp3']);
+  const actor = createActor(machine, { input: { bookId } }).start();
+  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'opening' }), {
+    timeout: 1000,
+  });
+  const firstPlayer = playerAt(0);
+  firstPlayer.emit(makeStatus({ isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'paused' }), {
+    timeout: 1000,
+  });
+  actor.send({ type: 'play' });
+  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'playing' }), {
+    timeout: 1000,
+  });
+  await flushMicrotasks();
+  return { actor, firstPlayer };
+}
+
 beforeEach(() => {
   audioMock.reset();
   fsMock.reset();
+  setPlatform('web');
 });
 
 test('plays both stored files and finishes through the real player machine', async () => {
@@ -325,6 +383,106 @@ test('plays both stored files and finishes through the real player machine', asy
     expect(restartedPlayer.pauseCalls).toBe(1);
   });
   expect(restartedPlayer.listeners.size).toBe(0);
+});
+
+test.each(['ios', 'android'] as const)(
+  'moves to the second file without timers on %s and activates Android controls per file',
+  async (platform) => {
+    setPlatform(platform);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+    try {
+      const { actor, firstPlayer } = await startFirstFile();
+      const expectedLockScreenCalls =
+        platform === 'android'
+          ? [
+              {
+                active: true,
+                metadata: { title: 'Dune' },
+                options: { isLiveStream: true, showSeekBackward: false, showSeekForward: false },
+              },
+            ]
+          : [];
+      expect(firstPlayer.playCalls).toBe(1);
+      expect(firstPlayer.options).toEqual({ keepAudioSessionActive: true });
+      expect(firstPlayer.lockScreenCalls).toEqual(expectedLockScreenCalls);
+
+      firstPlayer.emit(
+        makeStatus({
+          currentTime: 100,
+          didJustFinish: true,
+          duration: 100,
+          isLoaded: true,
+          playing: false,
+        }),
+      );
+      await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'starting' }), {
+        timeout: 1000,
+      });
+
+      expect(audioMock.state.players).toHaveLength(2);
+      const secondPlayer = playerAt(1);
+      expect(firstPlayer.releaseCalls).toBe(0);
+      secondPlayer.emit(makeStatus({ isLoaded: true }));
+      await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'playing' }), {
+        timeout: 1000,
+      });
+      await flushMicrotasks();
+      expect(secondPlayer.playCalls).toBe(1);
+      expect(secondPlayer.options).toEqual({ keepAudioSessionActive: true });
+      expect(secondPlayer.lockScreenCalls).toEqual(expectedLockScreenCalls);
+      expect(firstPlayer.releaseCalls).toBe(0);
+
+      secondPlayer.emit(makeStatus({ currentTime: 5, isLoaded: true, playing: true }));
+      expect(firstPlayer.releaseCalls).toBe(1);
+      expect(secondPlayer.releaseCalls).toBe(0);
+      actor.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+test('pauses and plays the second file from the app after a track change on iOS', async () => {
+  setPlatform('ios');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    const { actor, firstPlayer } = await startFirstFile();
+    firstPlayer.emit(
+      makeStatus({
+        currentTime: 100,
+        didJustFinish: true,
+        duration: 100,
+        isLoaded: true,
+        playing: false,
+      }),
+    );
+    await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'starting' }), {
+      timeout: 1000,
+    });
+    const secondPlayer = playerAt(1);
+    secondPlayer.emit(makeStatus({ isLoaded: true }));
+    await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'playing' }), {
+      timeout: 1000,
+    });
+    await flushMicrotasks();
+    expect(actor.getSnapshot().context.trackIndex).toBe(1);
+    expect(secondPlayer.playCalls).toBe(1);
+
+    actor.send({ type: 'pause' });
+    expect(actor.getSnapshot().matches({ openTrack: 'paused' })).toBe(true);
+    expect(secondPlayer.pauseCalls).toBe(1);
+    expect(firstPlayer.pauseCalls).toBe(1);
+    expect(firstPlayer.playCalls).toBe(1);
+
+    actor.send({ type: 'play' });
+    await flushMicrotasks();
+    expect(actor.getSnapshot().matches({ openTrack: 'playing' })).toBe(true);
+    expect(secondPlayer.playCalls).toBe(2);
+    expect(firstPlayer.playCalls).toBe(1);
+    actor.stop();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('shows fileMissing when a stored audio file is missing from disk', async () => {

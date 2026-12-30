@@ -501,6 +501,9 @@ test('never activates lock screen controls on iOS', async () => {
   await vi.waitFor(() => {
     expect(player.playCalls).toBe(1);
   });
+  expect(player.options).toEqual({ keepAudioSessionActive: true });
+  expect(audioMock.state.modeCalls).toHaveLength(1);
+  expect(audioMock.state.modeCalls[0]?.shouldPlayInBackground).toBe(true);
   expect(player.lockScreenCalls).toEqual([]);
   actor.stop();
 });
