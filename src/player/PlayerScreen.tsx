@@ -150,6 +150,7 @@ export function PlayerScreen({ bookId, machine, onBack }: PlayerScreenProps) {
           <Text
             accessibilityRole="header"
             className="text-3xl font-semibold tracking-tight text-foreground"
+            numberOfLines={4}
           >
             {title}
           </Text>
