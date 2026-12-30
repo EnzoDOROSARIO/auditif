@@ -1,0 +1,510 @@
+import type { EventSubscription } from 'expo';
+import type { AudioMode, AudioSource, AudioStatus } from 'expo-audio';
+import { beforeEach, expect, test, vi } from 'vite-plus/test';
+import { createActor, setup, types, waitFor } from 'xstate';
+import type { AudioEvent } from '../player/audioProtocol.ts';
+
+const audioMock = vi.hoisted(() => {
+  type StatusListener = (status: AudioStatus) => void;
+
+  class FakeAudioPlayer {
+    readonly id = 'fake-player';
+    readonly lifecycle: Array<string> = [];
+    readonly listeners = new Set<StatusListener>();
+    readonly source: AudioSource;
+    playCalls = 0;
+    pauseCalls = 0;
+    removeCalls = 0;
+
+    constructor(source: AudioSource) {
+      this.source = source;
+    }
+
+    addListener(eventName: 'playbackStatusUpdate', listener: StatusListener): EventSubscription {
+      if (eventName !== 'playbackStatusUpdate') {
+        throw new Error(`Unexpected event: ${eventName}`);
+      }
+      this.listeners.add(listener);
+      return {
+        remove: () => {
+          this.listeners.delete(listener);
+          this.lifecycle.push('listener.remove');
+        },
+      };
+    }
+
+    play(): void {
+      this.playCalls += 1;
+      this.lifecycle.push('play');
+    }
+
+    pause(): void {
+      this.pauseCalls += 1;
+      this.lifecycle.push('pause');
+    }
+
+    remove(): void {
+      this.removeCalls += 1;
+      this.lifecycle.push('player.remove');
+    }
+
+    emit(status: AudioStatus): void {
+      for (const listener of this.listeners) {
+        listener(status);
+      }
+    }
+  }
+
+  type AudioMockState = {
+    modeCalls: Array<Partial<AudioMode>>;
+    modeHandler: ((mode: Partial<AudioMode>) => Promise<void>) | undefined;
+    players: Array<FakeAudioPlayer>;
+  };
+
+  const state: AudioMockState = {
+    modeCalls: [],
+    modeHandler: undefined,
+    players: [],
+  };
+
+  const module = {
+    createAudioPlayer: (source: AudioSource) => {
+      const player = new FakeAudioPlayer(source);
+      state.players.push(player);
+      return player;
+    },
+    setAudioModeAsync: (mode: Partial<AudioMode>) => {
+      state.modeCalls.push(mode);
+      return state.modeHandler ? state.modeHandler(mode) : Promise.resolve();
+    },
+  };
+
+  const reset = () => {
+    state.modeCalls = [];
+    state.modeHandler = undefined;
+    state.players = [];
+  };
+
+  return { FakeAudioPlayer, module, reset, state };
+});
+
+const fsMock = vi.hoisted(() => {
+  const existing = new Set<string>();
+
+  class FakeFile {
+    readonly uri: string;
+
+    constructor(...uris: Array<string | FakeFile>) {
+      this.uri = uris.map((uri) => (typeof uri === 'string' ? uri : uri.uri)).join('/');
+    }
+
+    get exists(): boolean {
+      return existing.has(this.uri);
+    }
+  }
+
+  const reset = () => {
+    existing.clear();
+  };
+
+  return { module: { File: FakeFile }, reset, state: { existing } };
+});
+
+vi.mock('expo-audio', () => audioMock.module);
+vi.mock('expo-file-system', () => fsMock.module);
+
+async function loadAudio() {
+  vi.resetModules();
+  const { audio } = await import('./audioPlayer.ts');
+  return audio;
+}
+
+type AudioLogic = Awaited<ReturnType<typeof loadAudio>>;
+type FakePlayer = InstanceType<typeof audioMock.FakeAudioPlayer>;
+
+function makeStatus(overrides: Partial<AudioStatus> = {}): AudioStatus {
+  return {
+    currentOffsetFromLive: null,
+    currentTime: 0,
+    didJustFinish: false,
+    duration: 100,
+    error: null,
+    id: 'player-1',
+    isBuffering: false,
+    isLive: false,
+    isLoaded: false,
+    loop: false,
+    mute: false,
+    playbackRate: 1,
+    playbackState: 'ready',
+    playing: false,
+    reasonForWaitingToPlay: '',
+    shouldCorrectPitch: true,
+    timeControlStatus: 'paused',
+    ...overrides,
+  };
+}
+
+function appendEvent(events: ReadonlyArray<AudioEvent>, event: AudioEvent) {
+  return { context: { events: [...events, event] } };
+}
+
+function createHarness(audioLogic: AudioLogic, uri: string) {
+  const machine = setup({
+    actors: { audio: audioLogic },
+    schemas: {
+      context: types<{ events: Array<AudioEvent>; uri: string }>(),
+      events: {
+        'audio.failed': types<Record<string, never>>(),
+        'audio.fileMissing': types<Record<string, never>>(),
+        'audio.finished': types<Record<string, never>>(),
+        'audio.loaded': types<Record<string, never>>(),
+        'audio.started': types<Record<string, never>>(),
+        'audio.stopped': types<Record<string, never>>(),
+      },
+      input: types<{ uri: string }>(),
+    },
+  }).createMachine({
+    context: ({ input }) => ({ events: [], uri: input.uri }),
+    initial: 'active',
+    states: {
+      active: {
+        invoke: {
+          id: 'audio',
+          input: ({ context }) => ({ uri: context.uri }),
+          src: 'audio',
+        },
+        on: {
+          'audio.failed': ({ context }) => appendEvent(context.events, { type: 'audio.failed' }),
+          'audio.fileMissing': ({ context }) =>
+            appendEvent(context.events, { type: 'audio.fileMissing' }),
+          'audio.finished': ({ context }) =>
+            appendEvent(context.events, { type: 'audio.finished' }),
+          'audio.loaded': ({ context }) => appendEvent(context.events, { type: 'audio.loaded' }),
+          'audio.started': ({ context }) => appendEvent(context.events, { type: 'audio.started' }),
+          'audio.stopped': ({ context }) => appendEvent(context.events, { type: 'audio.stopped' }),
+        },
+      },
+    },
+  });
+
+  return createActor(machine, { input: { uri } });
+}
+
+function lastPlayer(): FakePlayer {
+  const player = audioMock.state.players.at(-1);
+  if (!player) {
+    throw new Error('No player was created');
+  }
+  return player;
+}
+
+async function settle(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+function deferred() {
+  let resolve: (() => void) | undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return {
+    promise,
+    resolve: () => {
+      resolve?.();
+    },
+  };
+}
+
+beforeEach(() => {
+  audioMock.reset();
+  fsMock.reset();
+});
+
+test('sends only audio.fileMissing when the file does not exist', async () => {
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, 'file:///missing/001.mp3');
+  actor.start();
+
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  await settle();
+
+  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.fileMissing' }]);
+  expect(audioMock.state.players).toEqual([]);
+  expect(audioMock.state.modeCalls).toEqual([]);
+  actor.stop();
+});
+
+test('sends loaded, started, stopped and finished once each', async () => {
+  fsMock.state.existing.add('file:///book/001.mp3');
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus());
+  await settle();
+  expect(actor.getSnapshot().context.events).toEqual([]);
+
+  player.emit(makeStatus({ isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  player.emit(makeStatus({ isLoaded: true }));
+  await settle();
+  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.loaded' }]);
+
+  player.emit(makeStatus({ currentTime: 1, isLoaded: true, playing: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
+    timeout: 1000,
+  });
+  player.emit(makeStatus({ currentTime: 1, isLoaded: true, playing: true }));
+  await settle();
+  expect(actor.getSnapshot().context.events).toEqual([
+    { type: 'audio.loaded' },
+    { type: 'audio.started' },
+  ]);
+
+  player.emit(makeStatus({ currentTime: 2, isLoaded: true, playing: false }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 3, {
+    timeout: 1000,
+  });
+  player.emit(makeStatus({ currentTime: 2, isLoaded: true, playing: false }));
+  await settle();
+  expect(actor.getSnapshot().context.events).toEqual([
+    { type: 'audio.loaded' },
+    { type: 'audio.started' },
+    { type: 'audio.stopped' },
+  ]);
+
+  player.emit(
+    makeStatus({
+      currentTime: 100,
+      didJustFinish: true,
+      duration: 100,
+      isLoaded: true,
+      playing: false,
+    }),
+  );
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 4, {
+    timeout: 1000,
+  });
+  player.emit(
+    makeStatus({
+      currentTime: 100,
+      didJustFinish: true,
+      duration: 100,
+      isLoaded: true,
+      playing: false,
+    }),
+  );
+  await settle();
+  expect(actor.getSnapshot().context.events).toEqual([
+    { type: 'audio.loaded' },
+    { type: 'audio.started' },
+    { type: 'audio.stopped' },
+    { type: 'audio.finished' },
+  ]);
+  actor.stop();
+});
+
+test('sends audio.failed once when the player reports an error', async () => {
+  fsMock.state.existing.add('file:///book/001.mp3');
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ error: 'Unable to decode' }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  player.emit(makeStatus({ error: 'Unable to decode' }));
+  await settle();
+
+  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.failed' }]);
+  actor.stop();
+});
+
+test('does not send audio.stopped near the end of the file', async () => {
+  fsMock.state.existing.add('file:///book/001.mp3');
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ playing: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  player.emit(makeStatus({ currentTime: 99.6, duration: 100, playing: false }));
+  await settle();
+  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.started' }]);
+
+  player.emit(
+    makeStatus({
+      currentTime: 100,
+      didJustFinish: true,
+      duration: 100,
+      playing: false,
+    }),
+  );
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.events).toEqual([
+    { type: 'audio.started' },
+    { type: 'audio.finished' },
+  ]);
+  actor.stop();
+});
+
+test('sends audio.stopped when playback stops before the end of the file', async () => {
+  fsMock.state.existing.add('file:///book/001.mp3');
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ playing: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  player.emit(makeStatus({ currentTime: 99.4, duration: 100, playing: false }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
+    timeout: 1000,
+  });
+
+  expect(actor.getSnapshot().context.events).toEqual([
+    { type: 'audio.started' },
+    { type: 'audio.stopped' },
+  ]);
+  actor.stop();
+});
+
+test('sends play and pause commands to the player', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, uri);
+  actor.start();
+  const player = lastPlayer();
+  const child = actor.getSnapshot().children.audio;
+  if (!child) {
+    throw new Error('Audio actor was not invoked');
+  }
+
+  expect(player.source).toBe(uri);
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  child.send({ type: 'audio.pause' });
+  expect(player.pauseCalls).toBe(1);
+  actor.stop();
+});
+
+test('sets the sound mode once before the first play', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const modeGate = deferred();
+  audioMock.state.modeHandler = () => modeGate.promise;
+
+  const first = createHarness(audioLogic, uri);
+  first.start();
+  const firstPlayer = lastPlayer();
+  expect(audioMock.state.modeCalls).toEqual([
+    {
+      interruptionMode: 'doNotMixPersistent',
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+    },
+  ]);
+  const firstChild = first.getSnapshot().children.audio;
+  if (!firstChild) {
+    throw new Error('Audio actor was not invoked');
+  }
+  firstChild.send({ type: 'audio.play' });
+  await settle();
+  expect(firstPlayer.playCalls).toBe(0);
+
+  const second = createHarness(audioLogic, uri);
+  second.start();
+  const secondPlayer = lastPlayer();
+  expect(audioMock.state.modeCalls).toHaveLength(1);
+  const secondChild = second.getSnapshot().children.audio;
+  if (!secondChild) {
+    throw new Error('Audio actor was not invoked');
+  }
+  secondChild.send({ type: 'audio.play' });
+  await settle();
+  expect(secondPlayer.playCalls).toBe(0);
+
+  modeGate.resolve();
+  await vi.waitFor(() => {
+    expect(firstPlayer.playCalls).toBe(1);
+    expect(secondPlayer.playCalls).toBe(1);
+  });
+  first.stop();
+  second.stop();
+});
+
+test('still plays when setting the sound mode fails', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  audioMock.state.modeHandler = () => Promise.reject(new Error('Mode failed'));
+  const actor = createHarness(audioLogic, uri);
+  actor.start();
+  const player = lastPlayer();
+  const child = actor.getSnapshot().children.audio;
+  if (!child) {
+    throw new Error('Audio actor was not invoked');
+  }
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  actor.stop();
+});
+
+test('removes the listener and the player on stop without later events', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const modeGate = deferred();
+  audioMock.state.modeHandler = () => modeGate.promise;
+  const actor = createHarness(audioLogic, uri);
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  const child = actor.getSnapshot().children.audio;
+  if (!child) {
+    throw new Error('Audio actor was not invoked');
+  }
+  child.send({ type: 'audio.play' });
+
+  actor.stop();
+  await vi.waitFor(() => {
+    expect(player.lifecycle).toEqual(['listener.remove', 'player.remove']);
+  });
+  expect(player.listeners.size).toBe(0);
+  expect(player.removeCalls).toBe(1);
+
+  modeGate.resolve();
+  await settle();
+  expect(player.playCalls).toBe(0);
+  player.emit(makeStatus({ playing: true }));
+  await settle();
+  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.loaded' }]);
+});
