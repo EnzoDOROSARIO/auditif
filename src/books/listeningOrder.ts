@@ -27,7 +27,15 @@ function compareTextParts(left: string, right: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function compareNames(left: string, right: string): number {
+function stripAudioExtension(name: string): string {
+  const dot = name.lastIndexOf('.');
+  if (dot > 0 && audioExtensions.has(name.slice(dot + 1).toLowerCase())) {
+    return name.slice(0, dot);
+  }
+  return name;
+}
+
+function compareNameParts(left: string, right: string): number {
   const leftParts = splitParts(left);
   const rightParts = splitParts(right);
   const sharedLength = Math.min(leftParts.length, rightParts.length);
@@ -46,6 +54,14 @@ function compareNames(left: string, right: string): number {
 
   if (leftParts.length !== rightParts.length) {
     return leftParts.length - rightParts.length;
+  }
+  return 0;
+}
+
+function compareNames(left: string, right: string): number {
+  const difference = compareNameParts(stripAudioExtension(left), stripAudioExtension(right));
+  if (difference !== 0) {
+    return difference;
   }
   return left < right ? -1 : left > right ? 1 : 0;
 }

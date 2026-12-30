@@ -45,6 +45,27 @@ test('sorts files in natural listening order without mutating the input', () => 
   ]);
 });
 
+test('sorts audio files by their names before comparing extensions', () => {
+  const dune = [{ name: 'Dune 2.mp3' }, { name: 'Dune.mp3' }];
+  expect(sortInListeningOrder(dune).map(({ name }) => name)).toEqual(['Dune.mp3', 'Dune 2.mp3']);
+
+  const chapters = [{ name: 'Chapter 1 - part 2.mp3' }, { name: 'Chapter 1.mp3' }];
+  expect(sortInListeningOrder(chapters).map(({ name }) => name)).toEqual([
+    'Chapter 1.mp3',
+    'Chapter 1 - part 2.mp3',
+  ]);
+});
+
+test('keeps dots in titles that are not audio extensions', () => {
+  const titles = [{ name: 'Mr. Fox' }, { name: 'Mr. 10' }, { name: 'Mr. 2' }];
+
+  expect(sortInListeningOrder(titles).map(({ name }) => name)).toEqual([
+    'Mr. 2',
+    'Mr. 10',
+    'Mr. Fox',
+  ]);
+});
+
 test('handles leading zeros and very long numbers', () => {
   const files = [
     { name: 'track 9007199254740993.mp3' },
