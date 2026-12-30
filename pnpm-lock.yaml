@@ -267,12 +267,6 @@ importers:
       '@jridgewell/trace-mapping':
         specifier: ^0.3.31
         version: 0.3.31
-      '@nkzw/eslint-plugin':
-        specifier: ^2.0.0
-        version: 2.0.0(eslint@9.39.2(jiti@2.7.0)(supports-color@8.1.1))
-      '@nkzw/eslint-plugin-fbtee':
-        specifier: ^6.0.0
-        version: 6.0.0(eslint@9.39.2(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2)
       '@nkzw/fbtee-compiler':
         specifier: 6.0.0
         version: 6.0.0
@@ -1059,9 +1053,6 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
-
-  '@nkzw/eslint-plugin-fbtee@6.0.0':
-    resolution: {integrity: sha512-rcetV7LWZ6N+AVAoZr6Zuq+LGFjEhXr0LEvu+JjAPo4MbqzO6SNoj+yjZL1dp/shMYjqfCHygaEBP2z0Sm7+lQ==}
 
   '@nkzw/eslint-plugin@2.0.0':
     resolution: {integrity: sha512-IoU8kOqHfnf7se2dGxMD/7RPm6WVjzjOjWSo7FulRx3lJzuZvXioSkT5Nd82l66DH3Pl2whw74lPT1di3KMwFA==}
@@ -6167,14 +6158,6 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
-
-  '@nkzw/eslint-plugin-fbtee@6.0.0(eslint@9.39.2(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2)':
-    dependencies:
-      '@typescript-eslint/utils': 8.72.2(eslint@9.39.2(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@7.0.2)
-    transitivePeerDependencies:
-      - eslint
-      - supports-color
-      - typescript
 
   '@nkzw/eslint-plugin@2.0.0(eslint@9.39.2(jiti@2.7.0)(supports-color@8.1.1))':
     dependencies:
