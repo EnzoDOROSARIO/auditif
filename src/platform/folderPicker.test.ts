@@ -219,6 +219,36 @@ test('reads an Android device storage folder nested path', async () => {
   });
 });
 
+test('reads an Android device storage folder title containing a colon', async () => {
+  const treeUri =
+    'content://com.android.externalstorage.documents/tree/primary%3ABooks%2FDune%3A%20Part%201';
+  const base = `${treeUri}/document/primary%3ABooks%2FDune%3A%20Part%201%2F`;
+  fs.state.pick = () => fs.makeFolder(treeUri, [new fs.FakeFile(`${base}01.mp3`)]);
+
+  await expect(pick()).resolves.toEqual({
+    folder: {
+      audioFiles: [{ name: '01.mp3', uri: `${base}01.mp3` }],
+      title: 'Dune: Part 1',
+    },
+    kind: 'audioFolder',
+  });
+});
+
+test('reads a top-level Android folder title containing a colon', async () => {
+  const treeUri =
+    'content://com.android.externalstorage.documents/tree/primary%3ADune%3A%20Part%201';
+  const base = `${treeUri}/document/primary%3ADune%3A%20Part%201%2F`;
+  fs.state.pick = () => fs.makeFolder(treeUri, [new fs.FakeFile(`${base}01.mp3`)]);
+
+  await expect(pick()).resolves.toEqual({
+    folder: {
+      audioFiles: [{ name: '01.mp3', uri: `${base}01.mp3` }],
+      title: 'Dune: Part 1',
+    },
+    kind: 'audioFolder',
+  });
+});
+
 test('reads an Android device storage folder at the top level', async () => {
   const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADune';
   const base = `${treeUri}/document/primary%3ADune%2F`;

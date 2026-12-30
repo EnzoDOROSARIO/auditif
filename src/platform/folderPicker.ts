@@ -25,8 +25,23 @@ function folderTitle(directory: Directory): string {
   if (!directory.uri.startsWith(externalStoragePrefix)) {
     return fallbackTitle();
   }
-  const name = directory.name;
-  return name.slice(name.lastIndexOf(':') + 1) || fallbackTitle();
+  const tree = directory.uri.slice(externalStoragePrefix.length);
+  if (!tree.startsWith('tree/')) {
+    return fallbackTitle();
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(tree.slice('tree/'.length));
+  } catch {
+    return fallbackTitle();
+  }
+  const colon = decoded.indexOf(':');
+  if (colon === -1) {
+    return fallbackTitle();
+  }
+  const path = decoded.slice(colon + 1).replace(/\/+$/, '');
+  const slash = path.lastIndexOf('/');
+  return path.slice(slash + 1) || fallbackTitle();
 }
 
 function readAudioFiles(directory: Directory): Array<PickedAudioFile> {
