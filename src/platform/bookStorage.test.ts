@@ -528,6 +528,14 @@ test('returns null for an unknown book id', async () => {
   await expect(loadOne('missing000')).resolves.toBeNull();
 });
 
+test('returns null when the book manifest is broken', async () => {
+  fs.addDirectory('file:///documents/books/broken01');
+  fs.addFile('file:///documents/books/broken01/001.mp3', 'audio');
+  fs.addFile('file:///documents/books/broken01/book.json', 'not json');
+
+  await expect(loadOne('broken01')).resolves.toBeNull();
+});
+
 test.each(['..', '../escape', 'a/b', '', 'UPPER123', 'short'])(
   'returns null for an impossible book id %j',
   async (bookId) => {
