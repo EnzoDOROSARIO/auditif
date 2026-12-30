@@ -121,16 +121,24 @@ beforeEach(() => {
   };
 });
 
-test.each(['ERR_FILE_PICKING_CANCELLED', 'ERR_PICKER_CANCELLED'])(
-  'returns cancelled for the %s error code',
-  async (code) => {
-    fs.state.pick = () => {
-      throw apiError(code);
-    };
+test('returns cancelled for the iOS cancellation error code', async () => {
+  fs.state.pick = () => {
+    throw apiError('ERR_FILE_PICKING_CANCELLED');
+  };
 
-    await expect(pick()).resolves.toEqual({ kind: 'cancelled' });
-  },
-);
+  await expect(pick()).resolves.toEqual({ kind: 'cancelled' });
+});
+
+test('returns cancelled for the Android release cancellation message', async () => {
+  fs.state.pick = () => {
+    throw apiError(
+      'ERR_A',
+      "Call to function 'FileSystem.pickDirectoryAsync' has been rejected.\n→ Caused by: The file picker was cancelled by the user",
+    );
+  };
+
+  await expect(pick()).resolves.toEqual({ kind: 'cancelled' });
+});
 
 test('throws an error that is not a cancellation', async () => {
   const error = apiError('ERR_SOMETHING_ELSE');

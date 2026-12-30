@@ -4,18 +4,20 @@ import { createAsyncLogic } from 'xstate';
 import { isAudioFileName, sortInListeningOrder } from '../books/listeningOrder.ts';
 import type { FolderPickResult, PickedAudioFile } from '../library/PickedFolder.ts';
 
-const cancelledErrorCodes = new Set(['ERR_FILE_PICKING_CANCELLED', 'ERR_PICKER_CANCELLED']);
+const androidCancelledMessage = 'The file picker was cancelled by the user';
 const externalStoragePrefix = 'content://com.android.externalstorage.documents/';
 
 function fallbackTitle(): string {
   return fbs('Audiobook', 'Title for a picked folder whose name cannot be read on the device');
 }
 
-function errorCode(error: unknown): string | undefined {
+function isPickerCancellation(error: unknown): boolean {
   if (typeof error === 'object' && error !== null && 'code' in error) {
-    return typeof error.code === 'string' ? error.code : undefined;
+    if (error.code === 'ERR_FILE_PICKING_CANCELLED') {
+      return true;
+    }
   }
-  return undefined;
+  return error instanceof Error && error.message.includes(androidCancelledMessage);
 }
 
 function folderTitle(directory: Directory): string {
@@ -71,7 +73,7 @@ export const pickFolder = createAsyncLogic<FolderPickResult, void>({
     try {
       directory = await Directory.pickDirectoryAsync();
     } catch (error) {
-      if (cancelledErrorCodes.has(errorCode(error) ?? '')) {
+      if (isPickerCancellation(error)) {
         return { kind: 'cancelled' };
       }
       throw error;
