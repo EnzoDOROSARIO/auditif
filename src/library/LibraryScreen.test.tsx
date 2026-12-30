@@ -318,7 +318,8 @@ test('shows the folder title as a busy status during import and offers no second
   });
   const importing = screen.getByText('Importing The Hobbit');
   expect(importing.getAttribute('aria-busy')).toBe('true');
-  expect(screen.getByRole('alert').textContent).toBe('Importing The Hobbit');
+  expect(importing.getAttribute('aria-live')).toBe('polite');
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Import a folder' })).toBeNull();
   expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull();
 

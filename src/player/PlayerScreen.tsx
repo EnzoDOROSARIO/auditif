@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeftIcon } from '../ui/ChevronLeftIcon.tsx';
+import { FilledButton } from '../ui/FilledButton.tsx';
 import { PauseIcon } from '../ui/PauseIcon.tsx';
 import { PlayIcon } from '../ui/PlayIcon.tsx';
 import type { PlayerMachine } from './playerMachine.ts';
@@ -23,20 +24,6 @@ function AlertMessage({ children }: { readonly children: ReactNode }) {
     >
       {children}
     </Text>
-  );
-}
-
-function RetryButton({ onPress }: { readonly onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      className="min-h-12 items-center justify-center rounded-full bg-accent px-6 py-3 active:opacity-80"
-      onPress={onPress}
-    >
-      <Text className="text-base font-medium text-background">
-        <fbt desc="Button to try loading or playing again">Try again</fbt>
-      </Text>
-    </Pressable>
   );
 }
 
@@ -93,7 +80,11 @@ export function PlayerScreen({ bookId, machine, onBack }: PlayerScreenProps) {
             This book could not be opened.
           </fbt>
         </AlertMessage>
-        <RetryButton onPress={() => send({ type: 'retry' })} />
+        <FilledButton onPress={() => send({ type: 'retry' })}>
+          <Text className="text-base font-semibold text-background">
+            <fbt desc="Button to try loading or playing again">Try again</fbt>
+          </Text>
+        </FilledButton>
       </>
     );
   } else if (snapshot.matches('fileMissing')) {
@@ -104,7 +95,11 @@ export function PlayerScreen({ bookId, machine, onBack }: PlayerScreenProps) {
             This audio file is missing.
           </fbt>
         </AlertMessage>
-        <RetryButton onPress={() => send({ type: 'retry' })} />
+        <FilledButton onPress={() => send({ type: 'retry' })}>
+          <Text className="text-base font-semibold text-background">
+            <fbt desc="Button to try loading or playing again">Try again</fbt>
+          </Text>
+        </FilledButton>
       </>
     );
   } else if (snapshot.matches('playbackFailed')) {
@@ -115,7 +110,11 @@ export function PlayerScreen({ bookId, machine, onBack }: PlayerScreenProps) {
             This book could not be played.
           </fbt>
         </AlertMessage>
-        <RetryButton onPress={() => send({ type: 'retry' })} />
+        <FilledButton onPress={() => send({ type: 'retry' })}>
+          <Text className="text-base font-semibold text-background">
+            <fbt desc="Button to try loading or playing again">Try again</fbt>
+          </Text>
+        </FilledButton>
       </>
     );
   } else if (!snapshot.matches('loadingBook')) {

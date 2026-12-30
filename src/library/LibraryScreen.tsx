@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Book } from '../books/Book.ts';
+import { FilledButton } from '../ui/FilledButton.tsx';
 import { FolderPlusIcon } from '../ui/FolderPlusIcon.tsx';
 import { libraryMachine } from './libraryMachine.ts';
 
@@ -10,23 +11,6 @@ type LibraryScreenProps = {
   readonly machine: typeof libraryMachine;
   readonly onOpenBook: (bookId: string) => void;
 };
-
-type PrimaryButtonProps = {
-  readonly children: ReactNode;
-  readonly onPress: () => void;
-};
-
-function PrimaryButton({ children, onPress }: PrimaryButtonProps) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      className="min-h-14 flex-row items-center justify-center gap-2 rounded-2xl bg-accent px-5 py-3 active:opacity-80"
-      onPress={onPress}
-    >
-      {children}
-    </Pressable>
-  );
-}
 
 type StatusMessageProps = {
   readonly children: ReactNode;
@@ -38,7 +22,7 @@ function StatusMessage({ children, isError = false }: StatusMessageProps) {
     <Text
       accessibilityLiveRegion="polite"
       accessibilityRole={isError ? 'alert' : undefined}
-      className="pb-4 text-base text-foreground/70"
+      className="text-base text-foreground/70"
     >
       {children}
     </Text>
@@ -58,8 +42,8 @@ function BookList({ books, onOpenBook }: BookListProps) {
           accessibilityRole="button"
           className={
             index < books.length - 1
-              ? 'min-h-14 justify-center border-b border-border py-4 active:bg-muted'
-              : 'min-h-14 justify-center py-4 active:bg-muted'
+              ? 'min-h-14 justify-center border-b border-border px-6 py-4 active:bg-muted'
+              : 'min-h-14 justify-center px-6 py-4 active:bg-muted'
           }
           key={book.id}
           onPress={() => onOpenBook(book.id)}
@@ -86,10 +70,10 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
         paddingTop: insets.top,
       }}
     >
-      <View className="flex-1 px-6 pt-4 pb-6">
+      <View className="flex-1 pt-4 pb-6">
         <Text
           accessibilityRole="header"
-          className="text-4xl font-semibold tracking-tight text-foreground"
+          className="px-6 text-4xl font-semibold tracking-tight text-foreground"
         >
           <fbt desc="Title of the library screen">Auditif</fbt>
         </Text>
@@ -98,7 +82,7 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
           {books.length > 0 ? (
             <BookList books={books} onOpenBook={onOpenBook} />
           ) : snapshot.matches('loadFailed') ? (
-            <View className="flex-1 justify-center pb-16">
+            <View className="flex-1 justify-center px-6 pb-16">
               <Text
                 accessibilityLiveRegion="polite"
                 accessibilityRole="alert"
@@ -110,7 +94,7 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
               </Text>
             </View>
           ) : snapshot.matches('browsing.idle') || snapshot.matches('pickingFolder') ? (
-            <View className="flex-1 justify-center pb-16">
+            <View className="flex-1 justify-center px-6 pb-16">
               <Text className="text-lg text-foreground/70">
                 <fbt desc="Empty library message explaining there are no books and what to do next">
                   No books yet. Import a folder to add one.
@@ -120,7 +104,7 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
           ) : null}
         </View>
 
-        <View className="pt-4">
+        <View className="gap-4 px-6 pt-4">
           {snapshot.matches('browsing.cancelled') ? (
             <StatusMessage>
               <fbt desc="Quiet status shown after the folder picker is cancelled">
@@ -147,7 +131,6 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
             <View className="min-h-14 justify-center rounded-2xl bg-muted px-5 py-3">
               <Text
                 accessibilityLiveRegion="polite"
-                accessibilityRole="alert"
                 accessibilityState={{ busy: true }}
                 aria-busy={true}
                 className="text-center text-base font-medium text-foreground"
@@ -159,18 +142,18 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
               </Text>
             </View>
           ) : snapshot.matches('loadFailed') ? (
-            <PrimaryButton onPress={() => send({ type: 'retry' })}>
+            <FilledButton onPress={() => send({ type: 'retry' })}>
               <Text className="text-base font-semibold text-background">
                 <fbt desc="Button that retries loading the library">Try again</fbt>
               </Text>
-            </PrimaryButton>
+            </FilledButton>
           ) : snapshot.matches('browsing') || snapshot.matches('pickingFolder') ? (
-            <PrimaryButton onPress={() => send({ type: 'import' })}>
+            <FilledButton onPress={() => send({ type: 'import' })}>
               <FolderPlusIcon />
               <Text className="text-base font-semibold text-background">
                 <fbt desc="Primary button to import a folder of audiobooks">Import a folder</fbt>
               </Text>
-            </PrimaryButton>
+            </FilledButton>
           ) : null}
         </View>
       </View>
