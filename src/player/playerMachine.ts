@@ -16,21 +16,35 @@ const audio = createCallbackLogic<AudioCommand, AudioInput>({
   },
 });
 
+function clampPosition(position: number, duration: number | null): number {
+  return Math.max(0, Math.min(position, duration ?? position));
+}
+
 export const playerMachine = setup({
   actors: { audio, loadBook },
+  delays: { seekDebounce: 250 },
   schemas: {
-    context: types<{ book: Book | null; bookId: string; chapterIndex: number }>(),
+    context: types<{
+      book: Book | null;
+      bookId: string;
+      chapterIndex: number;
+      duration: number | null;
+      position: number;
+    }>(),
     events: {
       'audio.failed': types<NoPayload>(),
       'audio.fileMissing': types<NoPayload>(),
       'audio.finished': types<NoPayload>(),
       'audio.loaded': types<NoPayload>(),
+      'audio.progress': types<{ duration: number; position: number }>(),
       'audio.resumedFromNotification': types<NoPayload>(),
+      'audio.seeked': types<NoPayload>(),
       'audio.started': types<NoPayload>(),
       'audio.stopped': types<NoPayload>(),
       pause: types<NoPayload>(),
       play: types<NoPayload>(),
       retry: types<NoPayload>(),
+      'seekBar.dragged': types<{ position: number }>(),
     },
     input: types<{ bookId: string; chapterIndex: number }>(),
   },
@@ -44,12 +58,27 @@ export const playerMachine = setup({
     openChapter: {
       schemas: { context: types<{ book: Book; chapterIndex: number }>() },
       states: {
-        interrupted: {},
-        opening: {},
-        paused: {},
-        playing: {},
-        starting: {},
+        playback: {
+          initial: 'opening',
+          states: {
+            interrupted: {},
+            opening: {},
+            paused: {},
+            playing: {},
+            starting: {},
+          },
+        },
+        seekBar: {
+          initial: 'durationUnknown',
+          states: {
+            dragging: {},
+            durationUnknown: {},
+            following: {},
+            seeking: {},
+          },
+        },
       },
+      type: 'parallel',
     },
     playbackFailed: {
       schemas: { context: types<{ book: Book; chapterIndex: number }>() },
@@ -60,6 +89,8 @@ export const playerMachine = setup({
     book: null,
     bookId: input.bookId,
     chapterIndex: input.chapterIndex,
+    duration: null,
+    position: 0,
   }),
   initial: 'loadingBook',
   states: {
@@ -68,11 +99,11 @@ export const playerMachine = setup({
     },
     bookMissing: {},
     fileMissing: {
-      on: { retry: { target: 'openChapter.opening' } },
+      on: { retry: { target: 'openChapter.playback.opening' } },
     },
     finished: {
       on: {
-        play: { context: { chapterIndex: 0 }, target: 'openChapter.starting' },
+        play: { context: { chapterIndex: 0 }, target: 'openChapter.playback.starting' },
       },
     },
     loadingBook: {
@@ -91,7 +122,7 @@ export const playerMachine = setup({
           }
           return {
             context: { book },
-            target: 'openChapter.starting',
+            target: 'openChapter.playback.starting',
           };
         },
         onError: { target: 'bookFailed' },
@@ -99,7 +130,7 @@ export const playerMachine = setup({
       },
     },
     openChapter: {
-      initial: 'opening',
+      entry: () => ({ context: { duration: null, position: 0 } }),
       invoke: {
         id: 'audio',
         input: ({ context }) => ({
@@ -114,11 +145,11 @@ export const playerMachine = setup({
         'audio.fileMissing': { target: 'fileMissing' },
         'audio.finished': ({ context, self }) => {
           const current = self.getSnapshot();
-          const paused = current.matches({ openChapter: 'paused' });
+          const paused = current.matches({ openChapter: { playback: 'paused' } });
           if (
             !paused &&
-            !current.matches({ openChapter: 'playing' }) &&
-            !current.matches({ openChapter: 'interrupted' })
+            !current.matches({ openChapter: { playback: 'playing' } }) &&
+            !current.matches({ openChapter: { playback: 'interrupted' } })
           ) {
             return;
           }
@@ -127,62 +158,129 @@ export const playerMachine = setup({
             return {
               context: { chapterIndex: nextIndex },
               reenter: true,
-              target: paused ? '.opening' : '.starting',
+              target: paused ? '.playback.opening' : '.playback.starting',
             };
           }
-          return { target: 'finished' };
+          return {
+            context: { position: context.duration ?? context.position },
+            target: 'finished',
+          };
         },
       },
       states: {
-        interrupted: {
-          on: {
-            'audio.started': { target: 'playing' },
-            play: ({ children }, enq) => {
-              enq.sendTo(children.audio, { type: 'audio.play' });
-              return { target: 'playing' };
+        playback: {
+          initial: 'opening',
+          states: {
+            interrupted: {
+              on: {
+                'audio.started': { target: 'playing' },
+                play: ({ children }, enq) => {
+                  enq.sendTo(children.audio, { type: 'audio.play' });
+                  return { target: 'playing' };
+                },
+              },
+            },
+            opening: {
+              on: {
+                'audio.loaded': { target: 'paused' },
+                play: { target: 'starting' },
+              },
+            },
+            paused: {
+              on: {
+                'audio.resumedFromNotification': { target: 'playing' },
+                'audio.started': ({ children }, enq) => {
+                  enq.sendTo(children.audio, { type: 'audio.pause' });
+                },
+                play: ({ children }, enq) => {
+                  enq.sendTo(children.audio, { type: 'audio.play' });
+                  return { target: 'playing' };
+                },
+              },
+            },
+            playing: {
+              on: {
+                'audio.stopped': { target: 'interrupted' },
+                pause: ({ children }, enq) => {
+                  enq.sendTo(children.audio, { type: 'audio.pause' });
+                  return { target: 'paused' };
+                },
+              },
+            },
+            starting: {
+              on: {
+                'audio.loaded': ({ children }, enq) => {
+                  enq.sendTo(children.audio, { type: 'audio.play' });
+                  return { target: 'playing' };
+                },
+                pause: { target: 'opening' },
+              },
             },
           },
         },
-        opening: {
-          on: {
-            'audio.loaded': { target: 'paused' },
-            play: { target: 'starting' },
-          },
-        },
-        paused: {
-          on: {
-            'audio.resumedFromNotification': { target: 'playing' },
-            'audio.started': ({ children }, enq) => {
-              enq.sendTo(children.audio, { type: 'audio.pause' });
+        seekBar: {
+          initial: 'durationUnknown',
+          states: {
+            dragging: {
+              after: {
+                seekDebounce: ({ children, context }, enq) => {
+                  enq.sendTo(children.audio, { position: context.position, type: 'audio.seek' });
+                  return { target: 'seeking' };
+                },
+              },
+              on: {
+                'seekBar.dragged': ({ context, event }) => ({
+                  context: { position: clampPosition(event.position, context.duration) },
+                  reenter: true,
+                  target: 'dragging',
+                }),
+              },
             },
-            play: ({ children }, enq) => {
-              enq.sendTo(children.audio, { type: 'audio.play' });
-              return { target: 'playing' };
+            durationUnknown: {
+              on: {
+                'audio.progress': ({ event }) => {
+                  if (event.duration > 0) {
+                    return {
+                      context: {
+                        duration: event.duration,
+                        position: clampPosition(event.position, event.duration),
+                      },
+                      target: 'following',
+                    };
+                  }
+                },
+              },
             },
-          },
-        },
-        playing: {
-          on: {
-            'audio.stopped': { target: 'interrupted' },
-            pause: ({ children }, enq) => {
-              enq.sendTo(children.audio, { type: 'audio.pause' });
-              return { target: 'paused' };
+            following: {
+              on: {
+                'audio.progress': ({ event }) => ({
+                  context: {
+                    duration: event.duration,
+                    position: clampPosition(event.position, event.duration),
+                  },
+                }),
+                'seekBar.dragged': ({ context, event }) => ({
+                  context: { position: clampPosition(event.position, context.duration) },
+                  target: 'dragging',
+                }),
+              },
             },
-          },
-        },
-        starting: {
-          on: {
-            'audio.loaded': ({ children }, enq) => {
-              enq.sendTo(children.audio, { type: 'audio.play' });
-              return { target: 'playing' };
+            seeking: {
+              on: {
+                'audio.seeked': { target: 'following' },
+                'seekBar.dragged': ({ context, event }) => ({
+                  context: { position: clampPosition(event.position, context.duration) },
+                  target: 'dragging',
+                }),
+              },
             },
-            pause: { target: 'opening' },
           },
         },
       },
+      type: 'parallel',
     },
     playbackFailed: {
-      on: { retry: { target: 'openChapter.opening' } },
+      on: { retry: { target: 'openChapter.playback.opening' } },
     },
   },
 });

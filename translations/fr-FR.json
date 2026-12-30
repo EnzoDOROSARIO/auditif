@@ -89,6 +89,17 @@
       ],
       "types": []
     },
+    "Zssdlocp0dWLCZuAoW672A==": {
+      "description": "Accessibility label for the playback position slider on the player screen",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Position de lecture",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
     "Rm6s7olC+8qkt2S8bs4aGw==": {
       "description": "Accessibility label for the back button on the chapter list",
       "tokens": [],

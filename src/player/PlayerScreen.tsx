@@ -1,3 +1,4 @@
+import Slider from '@expo/ui/community/slider';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useActor } from '@xstate/react';
 import { fbs } from 'fbtee';
@@ -8,6 +9,7 @@ import { AlertMessage } from '../ui/AlertMessage.tsx';
 import { BackButton } from '../ui/BackButton.tsx';
 import colors from '../ui/colors.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
+import { formatPlaybackTime } from './formatPlaybackTime.ts';
 import type { PlayerMachine } from './playerMachine.ts';
 
 type PlayerScreenProps = {
@@ -52,7 +54,11 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
   const book = snapshot.context.book;
   const chapter = book?.chapters[snapshot.context.chapterIndex] ?? null;
   const isPause =
-    snapshot.matches({ openChapter: 'starting' }) || snapshot.matches({ openChapter: 'playing' });
+    snapshot.matches({ openChapter: { playback: 'starting' } }) ||
+    snapshot.matches({ openChapter: { playback: 'playing' } });
+  const duration = snapshot.context.duration;
+  const position = snapshot.context.position;
+  const seekBarDisabled = duration === null || snapshot.matches('finished');
 
   let content: ReactNode = null;
   if (snapshot.matches('bookMissing')) {
@@ -110,10 +116,34 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
     );
   } else if (!snapshot.matches('loadingBook')) {
     content = (
-      <PlayPauseButton
-        isPause={isPause}
-        onPress={() => send({ type: isPause ? 'pause' : 'play' })}
-      />
+      <>
+        <View className="w-full gap-2">
+          <View className="w-full">
+            <Slider
+              accessibilityLabel={fbs(
+                'Playback position',
+                'Accessibility label for the playback position slider on the player screen',
+              )}
+              disabled={seekBarDisabled}
+              maximumTrackTintColor={colors.track}
+              maximumValue={duration ?? 1}
+              minimumTrackTintColor={colors.accent}
+              minimumValue={0}
+              onValueChange={(value) => send({ position: value, type: 'seekBar.dragged' })}
+              style={{ width: '100%' }}
+              thumbTintColor={colors.accent}
+              value={position}
+            />
+          </View>
+          <Text className="h-6 text-center text-base text-foreground/70 tabular-nums">
+            {duration === null ? '' : formatPlaybackTime(position, duration)}
+          </Text>
+        </View>
+        <PlayPauseButton
+          isPause={isPause}
+          onPress={() => send({ type: isPause ? 'pause' : 'play' })}
+        />
+      </>
     );
   }
 

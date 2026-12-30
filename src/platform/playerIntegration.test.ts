@@ -31,6 +31,7 @@ const audioMock = vi.hoisted(() => {
     pauseCalls = 0;
     playCalls = 0;
     releaseCalls = 0;
+    seekCalls: Array<number> = [];
 
     constructor(source: AudioSource, options?: AudioPlayerOptions) {
       this.source = source;
@@ -67,6 +68,11 @@ const audioMock = vi.hoisted(() => {
 
     release(): void {
       this.releaseCalls += 1;
+    }
+
+    seekTo(seconds: number): Promise<void> {
+      this.seekCalls.push(seconds);
+      return Promise.resolve();
     }
 
     emit(status: AudioStatus): void {
@@ -416,12 +422,12 @@ async function startFirstFile(): Promise<{
   fsMock.addFile(secondUri, 'two');
   storeBook(['001.mp3', '002.mp3']);
   const actor = createActor(machine, { input: { bookId, chapterIndex: 0 } }).start();
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }), {
     timeout: 1000,
   });
   const firstPlayer = playerAt(0);
   firstPlayer.emit(makeStatus({ isLoaded: true }));
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }), {
     timeout: 1000,
   });
   await flushMicrotasks();
@@ -485,7 +491,7 @@ test('plays both stored files and finishes through the real player machine', asy
   storeBook(['001.mp3', '002.mp3']);
   const actor = createActor(machine, { input: { bookId, chapterIndex: 0 } }).start();
 
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }), {
     timeout: 1000,
   });
   expect(audioMock.state.players).toHaveLength(1);
@@ -494,7 +500,7 @@ test('plays both stored files and finishes through the real player machine', asy
   expect(firstPlayer.playCalls).toBe(0);
 
   firstPlayer.emit(makeStatus({ isLoaded: true }));
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }), {
     timeout: 1000,
   });
   await vi.waitFor(() => {
@@ -511,7 +517,7 @@ test('plays both stored files and finishes through the real player machine', asy
     }),
   );
 
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }), {
     timeout: 1000,
   });
   expect(audioMock.state.players).toHaveLength(2);
@@ -521,7 +527,7 @@ test('plays both stored files and finishes through the real player machine', asy
   expect(secondPlayer.playCalls).toBe(0);
 
   secondPlayer.emit(makeStatus({ isLoaded: true }));
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }), {
     timeout: 1000,
   });
   await vi.waitFor(() => {
@@ -595,17 +601,25 @@ test.each(['ios', 'android'] as const)(
           playing: false,
         }),
       );
-      await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
-        timeout: 1000,
-      });
+      await waitFor(
+        actor,
+        (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }),
+        {
+          timeout: 1000,
+        },
+      );
 
       expect(audioMock.state.players).toHaveLength(2);
       const secondPlayer = playerAt(1);
       expect(firstPlayer.releaseCalls).toBe(0);
       secondPlayer.emit(makeStatus({ isLoaded: true }));
-      await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
-        timeout: 1000,
-      });
+      await waitFor(
+        actor,
+        (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }),
+        {
+          timeout: 1000,
+        },
+      );
       await flushMicrotasks();
       expect(secondPlayer.playCalls).toBe(1);
       expect(secondPlayer.options).toEqual({ keepAudioSessionActive: true });
@@ -636,12 +650,16 @@ test('pauses and plays the second file from the app after a chapter change on iO
         playing: false,
       }),
     );
-    await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
-      timeout: 1000,
-    });
+    await waitFor(
+      actor,
+      (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }),
+      {
+        timeout: 1000,
+      },
+    );
     const secondPlayer = playerAt(1);
     secondPlayer.emit(makeStatus({ isLoaded: true }));
-    await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
+    await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }), {
       timeout: 1000,
     });
     await flushMicrotasks();
@@ -649,14 +667,14 @@ test('pauses and plays the second file from the app after a chapter change on iO
     expect(secondPlayer.playCalls).toBe(1);
 
     actor.send({ type: 'pause' });
-    expect(actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+    expect(actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
     expect(secondPlayer.pauseCalls).toBe(1);
     expect(firstPlayer.pauseCalls).toBe(1);
     expect(firstPlayer.playCalls).toBe(1);
 
     actor.send({ type: 'play' });
     await flushMicrotasks();
-    expect(actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+    expect(actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
     expect(secondPlayer.playCalls).toBe(2);
     expect(firstPlayer.playCalls).toBe(1);
     actor.stop();
@@ -711,7 +729,7 @@ test('imports a tagged MP3 folder and plays from the second chapter through the 
     input: { bookId: imported.id, chapterIndex: 1 },
   }).start();
 
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }), {
     timeout: 1000,
   });
   expect(audioMock.state.players).toHaveLength(1);
@@ -720,7 +738,7 @@ test('imports a tagged MP3 folder and plays from the second chapter through the 
   expect(imported.chapters[1].uri.endsWith('/002.mp3')).toBe(true);
 
   secondPlayer.emit(makeStatus({ isLoaded: true }));
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }), {
     timeout: 1000,
   });
   await flushMicrotasks();
@@ -736,7 +754,7 @@ test('imports a tagged MP3 folder and plays from the second chapter through the 
     }),
   );
 
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }), {
     timeout: 1000,
   });
   expect(audioMock.state.players).toHaveLength(2);
@@ -745,10 +763,38 @@ test('imports a tagged MP3 folder and plays from the second chapter through the 
   expect(imported.chapters[2].uri.endsWith('/003.mp3')).toBe(true);
 
   thirdPlayer.emit(makeStatus({ isLoaded: true }));
-  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }), {
     timeout: 1000,
   });
   await flushMicrotasks();
   expect(thirdPlayer.playCalls).toBe(1);
+  actor.stop();
+});
+
+test('seeks the current chapter through the machine and platform', async () => {
+  const { actor, firstPlayer } = await startFirstFile();
+  firstPlayer.emit(makeStatus({ currentTime: 10, duration: 100, isLoaded: true, playing: true }));
+  await waitFor(
+    actor,
+    (snapshot) => snapshot.context.position === 10 && snapshot.context.duration === 100,
+    { timeout: 1000 },
+  );
+
+  vi.useFakeTimers();
+  try {
+    actor.send({ position: 42.5, type: 'seekBar.dragged' });
+    expect(actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
+    expect(firstPlayer.seekCalls).toEqual([]);
+
+    vi.advanceTimersByTime(250);
+    expect(firstPlayer.seekCalls).toEqual([42.5]);
+    await flushMicrotasks();
+    expect(actor.getSnapshot().matches({ openChapter: { seekBar: 'following' } })).toBe(true);
+    expect(actor.getSnapshot().context.position).toBe(42.5);
+    expect(firstPlayer.playCalls).toBe(1);
+    expect(firstPlayer.pauseCalls).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
   actor.stop();
 });

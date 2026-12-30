@@ -3,6 +3,7 @@ const colors = {
   background: '#fff',
   muted: '#ededed',
   text: '#111',
+  track: '#c4c4c4',
 };
 
 export type ColorName = keyof typeof colors;

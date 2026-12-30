@@ -6,7 +6,7 @@ import {
   type AudioStatus,
 } from 'expo-audio';
 import { File } from 'expo-file-system';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { createCallbackLogic } from 'xstate';
 import type { AudioCommand, AudioInput } from '../player/audioProtocol.ts';
 
@@ -56,6 +56,7 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
     let wasPlaying = false;
     let wantsToPlay = false;
     let activatedForLockScreen = false;
+    let stopped = false;
 
     const handleStatus = (status: AudioStatus) => {
       if (status.error) {
@@ -87,6 +88,18 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
         releaseFinishedPlayer();
       }
 
+      if (
+        !(AppState.currentState === 'background' && status.playing) &&
+        Number.isFinite(status.currentTime) &&
+        Number.isFinite(status.duration)
+      ) {
+        sendBack({
+          duration: Math.floor(status.duration),
+          position: Math.floor(status.currentTime),
+          type: 'audio.progress',
+        });
+      }
+
       if (status.didJustFinish) {
         finished = true;
         sendBack({ type: 'audio.finished' });
@@ -115,13 +128,21 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
             player.play();
           }
         });
-      } else {
+      } else if (command.type === 'audio.pause') {
         wantsToPlay = false;
         player.pause();
+      } else {
+        const notifySeeked = () => {
+          if (!stopped) {
+            sendBack({ type: 'audio.seeked' });
+          }
+        };
+        void player.seekTo(command.position).then(notifySeeked, notifySeeked);
       }
     });
 
     return () => {
+      stopped = true;
       wantsToPlay = false;
       subscription.remove();
       player.pause();

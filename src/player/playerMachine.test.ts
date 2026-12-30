@@ -1,4 +1,4 @@
-import { expect, test } from 'vite-plus/test';
+import { expect, test, vi } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
@@ -51,7 +51,10 @@ function createFakeLoadBook(attempts: ReadonlyArray<LoadResult>) {
 
 function createFakeAudio() {
   const lifecycle: Array<string> = [];
-  const commands: Array<{ readonly type: AudioCommand['type']; readonly uri: string }> = [];
+  const commands: Array<
+    | { readonly position: number; readonly type: 'audio.seek'; readonly uri: string }
+    | { readonly type: 'audio.pause' | 'audio.play'; readonly uri: string }
+  > = [];
   const inputs: Array<AudioInput> = [];
   const active: Array<{
     readonly sendBack: (event: AudioEvent) => void;
@@ -65,7 +68,11 @@ function createFakeAudio() {
     lifecycle.push(`open:${input.uri}`);
     active.push({ sendBack, token, uri: input.uri });
     receive((command) => {
-      commands.push({ type: command.type, uri: input.uri });
+      commands.push(
+        command.type === 'audio.seek'
+          ? { position: command.position, type: command.type, uri: input.uri }
+          : { type: command.type, uri: input.uri },
+      );
     });
 
     return () => {
@@ -151,13 +158,13 @@ test('loads the requested book and starts its first chapter once the audio loads
   });
 
   expect(player.loadBook.calls).toEqual(['book-42']);
-  expect(player.actor.getSnapshot().matches({ openChapter: 'starting' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'starting' } })).toBe(true);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(player.audio.commands).toEqual([]);
   expect(player.audio.activeCount()).toBe(1);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
 });
 
@@ -197,7 +204,7 @@ test('shows bookFailed on a load error and retry loads the book again and starts
   });
   expect(player.loadBook.calls).toEqual([book.id, book.id]);
   const starting = player.actor.getSnapshot();
-  expect(starting.matches({ openChapter: 'starting' })).toBe(true);
+  expect(starting.matches({ openChapter: { playback: 'starting' } })).toBe(true);
   if (!starting.matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -206,26 +213,26 @@ test('shows bookFailed on a load error and retry loads the book again and starts
   expect(player.audio.commands).toEqual([]);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: secondUri }]);
 });
 
 test('pause before the file loads keeps the chapter silent', async () => {
   const player = await openBook();
-  expect(player.actor.getSnapshot().matches({ openChapter: 'starting' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'starting' } })).toBe(true);
 
   player.actor.send({ type: 'pause' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'opening' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'opening' } })).toBe(true);
   player.actor.send({ type: 'audio.started' });
   player.actor.send({ type: 'audio.stopped' });
   player.actor.send({ type: 'audio.finished' });
   player.actor.send({ type: 'retry' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'opening' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'opening' } })).toBe(true);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(player.audio.commands).toEqual([]);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(player.audio.commands).toEqual([]);
 });
@@ -237,27 +244,27 @@ test('ignores audio already loaded and pause events while paused', async () => {
   player.actor.send({ type: 'audio.stopped' });
   player.actor.send({ type: 'pause' });
   player.actor.send({ type: 'retry' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(player.audio.commands).toEqual([]);
 });
 
 test('presses play while opening, waits for loaded, then sends play', async () => {
   const player = await openAt('opening');
-  expect(player.actor.getSnapshot().matches({ openChapter: 'opening' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'opening' } })).toBe(true);
 
   player.actor.send({ type: 'play' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'starting' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'starting' } })).toBe(true);
   player.actor.send({ type: 'play' });
   player.actor.send({ type: 'audio.started' });
   player.actor.send({ type: 'audio.stopped' });
   player.actor.send({ type: 'audio.finished' });
   player.actor.send({ type: 'retry' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'starting' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'starting' } })).toBe(true);
   expect(player.audio.commands).toEqual([]);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(player.audio.activeCount()).toBe(1);
@@ -265,14 +272,14 @@ test('presses play while opening, waits for loaded, then sends play', async () =
 
 test('pause cancels starting and returns to opening without sound', async () => {
   const player = await openBook();
-  expect(player.actor.getSnapshot().matches({ openChapter: 'starting' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'starting' } })).toBe(true);
 
   player.actor.send({ type: 'pause' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'opening' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'opening' } })).toBe(true);
   expect(player.audio.commands).toEqual([]);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   expect(player.audio.commands).toEqual([]);
 });
 
@@ -280,11 +287,11 @@ test('toggles play and pause on the same audio actor', async () => {
   const player = await openAt('paused');
 
   player.actor.send({ type: 'play' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   player.actor.send({ type: 'pause' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   player.actor.send({ type: 'play' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
 
   expect(player.audio.commands).toEqual([
     { type: 'audio.play', uri: firstUri },
@@ -298,7 +305,7 @@ test('toggles play and pause on the same audio actor', async () => {
   player.actor.send({ type: 'audio.loaded' });
   player.actor.send({ type: 'audio.started' });
   player.actor.send({ type: 'retry' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toHaveLength(3);
 });
 
@@ -306,7 +313,7 @@ test('pauses again when the phone resumes while the person had paused', async ()
   const player = await openAt('paused');
 
   player.actor.send({ type: 'audio.started' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   expect(player.audio.commands).toEqual([{ type: 'audio.pause', uri: firstUri }]);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(player.audio.activeCount()).toBe(1);
@@ -316,7 +323,7 @@ test('notification resume moves from paused to playing without a command', async
   const player = await openAt('paused');
 
   player.actor.send({ type: 'audio.resumedFromNotification' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([]);
 });
 
@@ -338,18 +345,22 @@ test('walks through interrupted and resumes with audio.started or play', async (
   player.actor.send({ type: 'audio.stopped' });
   player.actor.send({ type: 'audio.loaded' });
   player.actor.send({ type: 'retry' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'interrupted' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'interrupted' } })).toBe(
+    true,
+  );
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
 
   player.actor.send({ type: 'audio.started' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
 
   player.actor.send({ type: 'audio.stopped' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'interrupted' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'interrupted' } })).toBe(
+    true,
+  );
   player.actor.send({ type: 'play' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([
     { type: 'audio.play', uri: firstUri },
     { type: 'audio.play', uri: firstUri },
@@ -362,7 +373,7 @@ test('plays the next file without a tap and stops the old audio actor first', as
 
   player.actor.send({ type: 'audio.finished' });
   const starting = player.actor.getSnapshot();
-  expect(starting.matches({ openChapter: 'starting' })).toBe(true);
+  expect(starting.matches({ openChapter: { playback: 'starting' } })).toBe(true);
   if (!starting.matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -377,7 +388,7 @@ test('plays the next file without a tap and stops the old audio actor first', as
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([
     { type: 'audio.play', uri: firstUri },
     { type: 'audio.play', uri: secondUri },
@@ -389,7 +400,7 @@ test('advances and finishes from interrupted as well', async () => {
 
   player.actor.send({ type: 'audio.finished' });
   const starting = player.actor.getSnapshot();
-  expect(starting.matches({ openChapter: 'starting' })).toBe(true);
+  expect(starting.matches({ openChapter: { playback: 'starting' } })).toBe(true);
   if (!starting.matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -402,7 +413,9 @@ test('advances and finishes from interrupted as well', async () => {
 
   player.actor.send({ type: 'audio.loaded' });
   player.actor.send({ type: 'audio.stopped' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'interrupted' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'interrupted' } })).toBe(
+    true,
+  );
   player.actor.send({ type: 'audio.finished' });
   expect(player.actor.getSnapshot().matches('finished')).toBe(true);
   expect(player.audio.activeCount()).toBe(0);
@@ -417,12 +430,16 @@ test('advances and finishes from interrupted as well', async () => {
 test('ignores audio.finished in opening and starting', async () => {
   const startingPlayer = await openBook();
   startingPlayer.actor.send({ type: 'audio.finished' });
-  expect(startingPlayer.actor.getSnapshot().matches({ openChapter: 'starting' })).toBe(true);
+  expect(
+    startingPlayer.actor.getSnapshot().matches({ openChapter: { playback: 'starting' } }),
+  ).toBe(true);
   expect(startingPlayer.audio.lifecycle).toEqual([`open:${firstUri}`]);
 
   const openingPlayer = await openAt('opening');
   openingPlayer.actor.send({ type: 'audio.finished' });
-  expect(openingPlayer.actor.getSnapshot().matches({ openChapter: 'opening' })).toBe(true);
+  expect(openingPlayer.actor.getSnapshot().matches({ openChapter: { playback: 'opening' } })).toBe(
+    true,
+  );
   expect(openingPlayer.audio.lifecycle).toEqual([`open:${firstUri}`]);
 });
 
@@ -432,7 +449,7 @@ test('moves to the next file without sound when audio.finished arrives while pau
   player.actor.send({ type: 'audio.finished' });
 
   const opening = player.actor.getSnapshot();
-  expect(opening.matches({ openChapter: 'opening' })).toBe(true);
+  expect(opening.matches({ openChapter: { playback: 'opening' } })).toBe(true);
   if (!opening.matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -447,7 +464,7 @@ test('moves to the next file without sound when audio.finished arrives while pau
   expect(player.audio.commands).toEqual([]);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   expect(player.audio.commands).toEqual([]);
 });
 
@@ -456,7 +473,7 @@ test('finishes when audio.finished arrives while paused on the last file', async
   player.actor.send({ type: 'audio.finished' });
   player.actor.send({ type: 'pause' });
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   if (!player.actor.getSnapshot().matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -508,7 +525,7 @@ test('finishes after the last file and play starts again from the first file', a
 
   player.actor.send({ type: 'play' });
   const starting = player.actor.getSnapshot();
-  expect(starting.matches({ openChapter: 'starting' })).toBe(true);
+  expect(starting.matches({ openChapter: { playback: 'starting' } })).toBe(true);
   if (!starting.matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -528,7 +545,7 @@ test('finishes after the last file and play starts again from the first file', a
   ]);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([
     { type: 'audio.play', uri: firstUri },
     { type: 'audio.play', uri: secondUri },
@@ -538,17 +555,17 @@ test('finishes after the last file and play starts again from the first file', a
 
 test('starts the requested chapter and restarts from the first chapter after the last one finishes', async () => {
   const player = await openBook([threeChapterBook], threeChapterBook.id, 1);
-  expect(player.actor.getSnapshot().matches({ openChapter: 'starting' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'starting' } })).toBe(true);
   expect(player.audio.lifecycle).toEqual([`open:${threeSecondUri}`]);
   expect(player.audio.commands).toEqual([]);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: threeSecondUri }]);
 
   player.actor.send({ type: 'audio.finished' });
   const third = player.actor.getSnapshot();
-  expect(third.matches({ openChapter: 'starting' })).toBe(true);
+  expect(third.matches({ openChapter: { playback: 'starting' } })).toBe(true);
   if (!third.matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -574,7 +591,7 @@ test('starts the requested chapter and restarts from the first chapter after the
 
   player.actor.send({ type: 'play' });
   const restarted = player.actor.getSnapshot();
-  expect(restarted.matches({ openChapter: 'starting' })).toBe(true);
+  expect(restarted.matches({ openChapter: { playback: 'starting' } })).toBe(true);
   if (!restarted.matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -583,7 +600,7 @@ test('starts the requested chapter and restarts from the first chapter after the
   expect(player.audio.activeCount()).toBe(1);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toEqual([
     { type: 'audio.play', uri: threeSecondUri },
     { type: 'audio.play', uri: threeThirdUri },
@@ -618,7 +635,7 @@ const substates: ReadonlyArray<Substate> = [
 for (const substate of substates) {
   test(`enters fileMissing from ${substate} and stops the audio actor`, async () => {
     const player = await openAt(substate);
-    expect(player.actor.getSnapshot().matches({ openChapter: substate })).toBe(true);
+    expect(player.actor.getSnapshot().matches({ openChapter: { playback: substate } })).toBe(true);
 
     player.actor.send({ type: 'audio.fileMissing' });
     expect(player.actor.getSnapshot().matches('fileMissing')).toBe(true);
@@ -634,7 +651,7 @@ for (const substate of substates) {
 
   test(`enters playbackFailed from ${substate} and stops the audio actor`, async () => {
     const player = await openAt(substate);
-    expect(player.actor.getSnapshot().matches({ openChapter: substate })).toBe(true);
+    expect(player.actor.getSnapshot().matches({ openChapter: { playback: substate } })).toBe(true);
 
     player.actor.send({ type: 'audio.failed' });
     expect(player.actor.getSnapshot().matches('playbackFailed')).toBe(true);
@@ -653,7 +670,7 @@ test('retries the same file after it goes missing', async () => {
   const player = await openAt('playing');
   player.actor.send({ type: 'audio.finished' });
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   const commandsBefore = [...player.audio.commands];
 
   player.actor.send({ type: 'audio.fileMissing' });
@@ -662,7 +679,7 @@ test('retries the same file after it goes missing', async () => {
 
   player.actor.send({ type: 'retry' });
   const opening = player.actor.getSnapshot();
-  expect(opening.matches({ openChapter: 'opening' })).toBe(true);
+  expect(opening.matches({ openChapter: { playback: 'opening' } })).toBe(true);
   if (!opening.matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -673,7 +690,7 @@ test('retries the same file after it goes missing', async () => {
   expect(player.audio.commands).toEqual(commandsBefore);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   expect(player.audio.commands).toEqual(commandsBefore);
 });
 
@@ -687,7 +704,7 @@ test('retries the same file after playback fails', async () => {
 
   player.actor.send({ type: 'retry' });
   const opening = player.actor.getSnapshot();
-  expect(opening.matches({ openChapter: 'opening' })).toBe(true);
+  expect(opening.matches({ openChapter: { playback: 'opening' } })).toBe(true);
   if (!opening.matches('openChapter')) {
     throw new Error('Expected an open chapter');
   }
@@ -697,6 +714,319 @@ test('retries the same file after playback fails', async () => {
   expect(player.audio.commands).toEqual(commandsBefore);
 
   player.actor.send({ type: 'audio.loaded' });
-  expect(player.actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   expect(player.audio.commands).toEqual(commandsBefore);
 });
+
+async function openAtSeekBar(position = 10, duration = 120) {
+  const player = await openAt('playing');
+  player.actor.send({ duration, position, type: 'audio.progress' });
+  return player;
+}
+
+test('starts with an unknown duration and follows the first positive progress', async () => {
+  const player = await openBook();
+  expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'durationUnknown' } })).toBe(
+    true,
+  );
+  expect(player.actor.getSnapshot().context.position).toBe(0);
+  expect(player.actor.getSnapshot().context.duration).toBeNull();
+
+  player.actor.send({ position: 5, type: 'seekBar.dragged' });
+  player.actor.send({ duration: 0, position: 5, type: 'audio.progress' });
+  expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'durationUnknown' } })).toBe(
+    true,
+  );
+  expect(player.actor.getSnapshot().context.position).toBe(0);
+  expect(player.actor.getSnapshot().context.duration).toBeNull();
+  expect(player.audio.commands).toEqual([]);
+
+  player.actor.send({ duration: 100, position: 12, type: 'audio.progress' });
+  expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'following' } })).toBe(true);
+  expect(player.actor.getSnapshot().context.position).toBe(12);
+  expect(player.actor.getSnapshot().context.duration).toBe(100);
+
+  player.actor.send({ duration: 120, position: 20, type: 'audio.progress' });
+  expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'following' } })).toBe(true);
+  expect(player.actor.getSnapshot().context.position).toBe(20);
+  expect(player.actor.getSnapshot().context.duration).toBe(120);
+
+  player.actor.send({ duration: 120, position: 200, type: 'audio.progress' });
+  expect(player.actor.getSnapshot().context.position).toBe(120);
+  expect(player.actor.getSnapshot().context.duration).toBe(120);
+});
+
+test('progress past the duration is held at the duration and fractional drags are kept unrounded', async () => {
+  const player = await openAtSeekBar(10, 100);
+  player.actor.send({ duration: 100, position: 130, type: 'audio.progress' });
+  expect(player.actor.getSnapshot().context.position).toBe(100);
+  expect(player.actor.getSnapshot().context.duration).toBe(100);
+
+  vi.useFakeTimers();
+  try {
+    player.actor.send({ position: 12.75, type: 'seekBar.dragged' });
+    expect(player.actor.getSnapshot().context.position).toBe(12.75);
+    vi.advanceTimersByTime(250);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([
+      { position: 12.75, type: 'audio.seek', uri: firstUri },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('ignores seek bar drags before the duration is known and after the last chapter', async () => {
+  const player = await openBook();
+  player.actor.send({ position: 30, type: 'seekBar.dragged' });
+  expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'durationUnknown' } })).toBe(
+    true,
+  );
+  expect(player.actor.getSnapshot().context.position).toBe(0);
+  expect(player.audio.commands).toEqual([]);
+
+  player.actor.send({ type: 'audio.loaded' });
+  player.actor.send({ duration: 100, position: 10, type: 'audio.progress' });
+  player.actor.send({ type: 'audio.finished' });
+  player.actor.send({ type: 'audio.loaded' });
+  player.actor.send({ duration: 100, position: 20, type: 'audio.progress' });
+  player.actor.send({ type: 'audio.finished' });
+  expect(player.actor.getSnapshot().matches('finished')).toBe(true);
+  expect(player.actor.getSnapshot().context.position).toBe(100);
+
+  const commandsBefore = player.audio.commands.length;
+  player.actor.send({ position: 40, type: 'seekBar.dragged' });
+  vi.useFakeTimers();
+  try {
+    vi.advanceTimersByTime(300);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(player.actor.getSnapshot().matches('finished')).toBe(true);
+  expect(player.actor.getSnapshot().context.position).toBe(100);
+  expect(player.audio.commands).toHaveLength(commandsBefore);
+});
+
+test('dragging follows the value, ignores progress, and seeks to the last value after 250 ms', async () => {
+  const player = await openAtSeekBar(10, 100);
+  vi.useFakeTimers();
+  try {
+    player.actor.send({ position: 40, type: 'seekBar.dragged' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
+    expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
+    expect(player.actor.getSnapshot().context.position).toBe(40);
+
+    player.actor.send({ duration: 100, position: 25, type: 'audio.progress' });
+    expect(player.actor.getSnapshot().context.position).toBe(40);
+    expect(player.actor.getSnapshot().context.duration).toBe(100);
+
+    vi.advanceTimersByTime(200);
+    player.actor.send({ position: 55, type: 'seekBar.dragged' });
+    expect(player.actor.getSnapshot().context.position).toBe(55);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
+
+    vi.advanceTimersByTime(249);
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
+
+    vi.advanceTimersByTime(1);
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
+    expect(player.actor.getSnapshot().context.position).toBe(55);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([
+      { position: 55, type: 'audio.seek', uri: firstUri },
+    ]);
+
+    player.actor.send({ duration: 100, position: 70, type: 'audio.progress' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
+    expect(player.actor.getSnapshot().context.position).toBe(55);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toHaveLength(
+      1,
+    );
+
+    player.actor.send({ type: 'audio.seeked' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'following' } })).toBe(
+      true,
+    );
+    player.actor.send({ duration: 100, position: 58, type: 'audio.progress' });
+    expect(player.actor.getSnapshot().context.position).toBe(58);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+for (const substate of ['paused', 'playing'] as const) {
+  test(`seeking keeps playback ${substate} without play or pause`, async () => {
+    const player = await openAt(substate);
+    player.actor.send({ duration: 100, position: 10, type: 'audio.progress' });
+    const commandsBefore = player.audio.commands.length;
+    vi.useFakeTimers();
+    try {
+      player.actor.send({ position: 30, type: 'seekBar.dragged' });
+      vi.advanceTimersByTime(250);
+
+      expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(
+        true,
+      );
+      expect(player.actor.getSnapshot().matches({ openChapter: { playback: substate } })).toBe(
+        true,
+      );
+      expect(player.audio.commands.slice(commandsBefore)).toEqual([
+        { position: 30, type: 'audio.seek', uri: firstUri },
+      ]);
+
+      player.actor.send({ type: 'audio.seeked' });
+      expect(player.actor.getSnapshot().matches({ openChapter: { playback: substate } })).toBe(
+        true,
+      );
+      expect(player.audio.commands.slice(commandsBefore)).toEqual([
+        { position: 30, type: 'audio.seek', uri: firstUri },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+}
+
+test('dragging while seeking starts a new delay and ignores audio.seeked while dragging', async () => {
+  const player = await openAtSeekBar(10, 100);
+  vi.useFakeTimers();
+  try {
+    player.actor.send({ position: 30, type: 'seekBar.dragged' });
+    vi.advanceTimersByTime(250);
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
+
+    player.actor.send({ position: 60, type: 'seekBar.dragged' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
+    expect(player.actor.getSnapshot().context.position).toBe(60);
+
+    player.actor.send({ type: 'audio.seeked' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
+
+    vi.advanceTimersByTime(249);
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
+    expect(player.actor.getSnapshot().context.position).toBe(60);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([
+      { position: 30, type: 'audio.seek', uri: firstUri },
+      { position: 60, type: 'audio.seek', uri: firstUri },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a drag to the end seeks to the duration and the next chapter starts empty', async () => {
+  const player = await openAtSeekBar(10, 100);
+  vi.useFakeTimers();
+  try {
+    player.actor.send({ position: 100, type: 'seekBar.dragged' });
+    vi.advanceTimersByTime(250);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([
+      { position: 100, type: 'audio.seek', uri: firstUri },
+    ]);
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
+
+    player.actor.send({ type: 'audio.finished' });
+    const next = player.actor.getSnapshot();
+    expect(next.matches({ openChapter: { playback: 'starting' } })).toBe(true);
+    expect(next.matches({ openChapter: { seekBar: 'durationUnknown' } })).toBe(true);
+    expect(next.context.chapterIndex).toBe(1);
+    expect(next.context.position).toBe(0);
+    expect(next.context.duration).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('changing chapter during the delay drops the pending jump and ignores later values', async () => {
+  const player = await openAtSeekBar(10, 100);
+  vi.useFakeTimers();
+  try {
+    player.actor.send({ position: 80, type: 'seekBar.dragged' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
+    vi.advanceTimersByTime(200);
+
+    player.actor.send({ type: 'audio.finished' });
+    const next = player.actor.getSnapshot();
+    expect(next.matches({ openChapter: { playback: 'starting' } })).toBe(true);
+    expect(next.matches({ openChapter: { seekBar: 'durationUnknown' } })).toBe(true);
+    expect(next.context.chapterIndex).toBe(1);
+    expect(next.context.position).toBe(0);
+    expect(next.context.duration).toBeNull();
+
+    vi.advanceTimersByTime(300);
+    player.actor.send({ position: 20, type: 'seekBar.dragged' });
+    vi.advanceTimersByTime(300);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
+    expect(player.actor.getSnapshot().context.position).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('leaving the player during the delay drops the pending jump', async () => {
+  const player = await openAtSeekBar(10, 100);
+  vi.useFakeTimers();
+  try {
+    player.actor.send({ position: 80, type: 'seekBar.dragged' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
+
+    player.actor.stop();
+    vi.advanceTimersByTime(300);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
+    expect(player.audio.activeCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('finishes the last chapter at the total duration and play restarts at zero with unknown duration', async () => {
+  const player = await openBook([book], book.id, 1);
+  player.actor.send({ type: 'audio.loaded' });
+  player.actor.send({ duration: 250, position: 25, type: 'audio.progress' });
+  vi.useFakeTimers();
+  try {
+    player.actor.send({ position: 80, type: 'seekBar.dragged' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
+
+    player.actor.send({ type: 'audio.finished' });
+    const finished = player.actor.getSnapshot();
+    expect(finished.matches('finished')).toBe(true);
+    expect(finished.context.position).toBe(250);
+    expect(finished.context.duration).toBe(250);
+
+    vi.advanceTimersByTime(300);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
+
+    player.actor.send({ type: 'play' });
+    const restarted = player.actor.getSnapshot();
+    expect(restarted.matches({ openChapter: { playback: 'starting' } })).toBe(true);
+    expect(restarted.matches({ openChapter: { seekBar: 'durationUnknown' } })).toBe(true);
+    expect(restarted.context.chapterIndex).toBe(0);
+    expect(restarted.context.position).toBe(0);
+    expect(restarted.context.duration).toBeNull();
+
+    vi.advanceTimersByTime(300);
+    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+for (const [errorEvent, errorState] of [
+  ['audio.fileMissing', 'fileMissing'],
+  ['audio.failed', 'playbackFailed'],
+] as const) {
+  test(`retry after ${errorState} starts from an unknown duration`, async () => {
+    const player = await openAtSeekBar(10, 100);
+    player.actor.send({ type: errorEvent });
+    expect(player.actor.getSnapshot().matches(errorState)).toBe(true);
+
+    player.actor.send({ type: 'retry' });
+    const retried = player.actor.getSnapshot();
+    expect(retried.matches({ openChapter: { playback: 'opening' } })).toBe(true);
+    expect(retried.matches({ openChapter: { seekBar: 'durationUnknown' } })).toBe(true);
+    expect(retried.context.position).toBe(0);
+    expect(retried.context.duration).toBeNull();
+  });
+}
