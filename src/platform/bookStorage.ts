@@ -218,23 +218,25 @@ export const loadBooks = createAsyncLogic<ReadonlyArray<Book>, void>({
   },
 });
 
+export async function readStoredBook(bookId: string): Promise<Book | null> {
+  if (!bookIdPattern.test(bookId)) {
+    return null;
+  }
+
+  const directory = getBookDirectory(bookId);
+  if (!directory.exists) {
+    return null;
+  }
+
+  const manifestFile = new File(directory, manifestName);
+  if (!manifestFile.exists) {
+    return null;
+  }
+
+  const manifest = await readManifest(manifestFile);
+  return manifest ? buildBook(bookId, manifest) : null;
+}
+
 export const loadBook = createAsyncLogic<Book | null, { bookId: string }>({
-  run: async ({ input }) => {
-    if (!bookIdPattern.test(input.bookId)) {
-      return null;
-    }
-
-    const directory = getBookDirectory(input.bookId);
-    if (!directory.exists) {
-      return null;
-    }
-
-    const manifestFile = new File(directory, manifestName);
-    if (!manifestFile.exists) {
-      return null;
-    }
-
-    const manifest = await readManifest(manifestFile);
-    return manifest ? buildBook(input.bookId, manifest) : null;
-  },
+  run: ({ input }) => readStoredBook(input.bookId),
 });
