@@ -43,7 +43,6 @@ export default defineConfig({
       'ios/',
       'metro.config.cjs',
       'metro.transformer.cjs',
-      'src/fate/client.generated.ts',
       'vite.config.ts.timestamp-*',
       'web-build/',
     ],
