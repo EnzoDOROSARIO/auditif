@@ -57,7 +57,7 @@ function startLibrary(actors: Partial<TestActors> = {}) {
     },
   });
 
-  return createActor(provided).start();
+  return createActor(provided, { logger: () => undefined }).start();
 }
 
 test('starts in loadingBooks and shows the stored books in the order loaded', async () => {

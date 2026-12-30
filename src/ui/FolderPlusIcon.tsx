@@ -8,7 +8,6 @@ type FolderPlusIconProps = {
 export function FolderPlusIcon({ color = colors.text }: FolderPlusIconProps) {
   return (
     <Svg
-      accessible={false}
       fill="none"
       height={24}
       stroke={color}
