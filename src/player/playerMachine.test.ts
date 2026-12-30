@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
-import type { AudioCommand, AudioEvent } from './audioProtocol.ts';
+import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
 import { playerMachine } from './playerMachine.ts';
 
 const book: Book = {
@@ -38,35 +38,36 @@ function createFakeLoadBook(attempts: ReadonlyArray<LoadResult>) {
 function createFakeAudio() {
   const lifecycle: Array<string> = [];
   const commands: Array<{ readonly type: AudioCommand['type']; readonly uri: string }> = [];
+  const inputs: Array<AudioInput> = [];
   const active: Array<{
     readonly sendBack: (event: AudioEvent) => void;
     readonly token: symbol;
     readonly uri: string;
   }> = [];
 
-  const logic = createCallbackLogic<AudioCommand, { uri: string }>(
-    ({ input, receive, sendBack }) => {
-      const token = Symbol(input.uri);
-      lifecycle.push(`open:${input.uri}`);
-      active.push({ sendBack, token, uri: input.uri });
-      receive((command) => {
-        commands.push({ type: command.type, uri: input.uri });
-      });
+  const logic = createCallbackLogic<AudioCommand, AudioInput>(({ input, receive, sendBack }) => {
+    const token = Symbol(input.uri);
+    inputs.push(input);
+    lifecycle.push(`open:${input.uri}`);
+    active.push({ sendBack, token, uri: input.uri });
+    receive((command) => {
+      commands.push({ type: command.type, uri: input.uri });
+    });
 
-      return () => {
-        lifecycle.push(`close:${input.uri}`);
-        const index = active.findIndex((entry) => entry.token === token);
-        if (index >= 0) {
-          active.splice(index, 1);
-        }
-      };
-    },
-  );
+    return () => {
+      lifecycle.push(`close:${input.uri}`);
+      const index = active.findIndex((entry) => entry.token === token);
+      if (index >= 0) {
+        active.splice(index, 1);
+      }
+    };
+  });
 
   return {
     activeCount: () => active.length,
     commands,
     currentUri: () => active.at(-1)?.uri,
+    inputs,
     lifecycle,
     logic,
     send(event: AudioEvent) {
@@ -273,6 +274,25 @@ test('pauses again when the phone resumes while the person had paused', async ()
   expect(player.audio.commands).toEqual([{ type: 'audio.pause', uri: firstUri }]);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(player.audio.activeCount()).toBe(1);
+});
+
+test('notification resume moves from paused to playing without a command', async () => {
+  const player = await openAt('paused');
+
+  player.actor.send({ type: 'audio.resumedFromNotification' });
+  expect(player.actor.getSnapshot().matches({ openTrack: 'playing' })).toBe(true);
+  expect(player.audio.commands).toEqual([]);
+});
+
+test('gives each audio actor the book title and whether it is the last file', async () => {
+  const player = await openAt('playing');
+  expect(player.audio.inputs).toEqual([{ isLastTrack: false, title: book.title, uri: firstUri }]);
+
+  player.actor.send({ type: 'audio.finished' });
+  expect(player.audio.inputs).toEqual([
+    { isLastTrack: false, title: book.title, uri: firstUri },
+    { isLastTrack: true, title: book.title, uri: secondUri },
+  ]);
 });
 
 test('walks through interrupted and resumes with audio.started or play', async () => {

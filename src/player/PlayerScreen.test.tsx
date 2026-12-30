@@ -3,7 +3,7 @@ import { expect, test } from 'vite-plus/test';
 import { createAsyncLogic, createCallbackLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { renderScreen } from '../tests/renderScreen.tsx';
-import type { AudioCommand, AudioEvent } from './audioProtocol.ts';
+import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
 import { playerMachine } from './playerMachine.ts';
 import { PlayerScreen } from './PlayerScreen.tsx';
 
@@ -46,24 +46,22 @@ function createFakeAudio() {
     readonly uri: string;
   }> = [];
 
-  const logic = createCallbackLogic<AudioCommand, { uri: string }>(
-    ({ input, receive, sendBack }) => {
-      const token = Symbol(input.uri);
-      lifecycle.push(`open:${input.uri}`);
-      active.push({ sendBack, token, uri: input.uri });
-      receive((command) => {
-        commands.push({ type: command.type, uri: input.uri });
-      });
+  const logic = createCallbackLogic<AudioCommand, AudioInput>(({ input, receive, sendBack }) => {
+    const token = Symbol(input.uri);
+    lifecycle.push(`open:${input.uri}`);
+    active.push({ sendBack, token, uri: input.uri });
+    receive((command) => {
+      commands.push({ type: command.type, uri: input.uri });
+    });
 
-      return () => {
-        lifecycle.push(`close:${input.uri}`);
-        const index = active.findIndex((entry) => entry.token === token);
-        if (index >= 0) {
-          active.splice(index, 1);
-        }
-      };
-    },
-  );
+    return () => {
+      lifecycle.push(`close:${input.uri}`);
+      const index = active.findIndex((entry) => entry.token === token);
+      if (index >= 0) {
+        active.splice(index, 1);
+      }
+    };
+  });
 
   return {
     activeCount: () => active.length,
@@ -144,6 +142,17 @@ test('plays, pauses, then plays again', async () => {
     { type: 'audio.pause', uri: firstUri },
     { type: 'audio.play', uri: firstUri },
   ]);
+});
+
+test('notification resume while paused shows pause without sending audio.pause', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.title);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
+
+  sendAudio(screen.audio, { type: 'audio.resumedFromNotification' });
+  expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
+  expect(screen.audio.commands).toEqual([]);
 });
 
 test('play tapped while the file still loads starts as soon as it loads', async () => {

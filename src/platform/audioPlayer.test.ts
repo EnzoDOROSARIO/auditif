@@ -1,8 +1,16 @@
 import type { EventSubscription } from 'expo';
-import type { AudioMode, AudioPlayerOptions, AudioSource, AudioStatus } from 'expo-audio';
+import type {
+  AudioLockScreenOptions,
+  AudioMetadata,
+  AudioMode,
+  AudioPlayerOptions,
+  AudioSource,
+  AudioStatus,
+} from 'expo-audio';
+import { Platform } from 'react-native';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, setup, types, waitFor } from 'xstate';
-import type { AudioEvent } from '../player/audioProtocol.ts';
+import type { AudioEvent, AudioInput } from '../player/audioProtocol.ts';
 
 const audioMock = vi.hoisted(() => {
   type StatusListener = (status: AudioStatus) => void;
@@ -11,6 +19,11 @@ const audioMock = vi.hoisted(() => {
     readonly id = 'fake-player';
     readonly lifecycle: Array<string> = [];
     readonly listeners = new Set<StatusListener>();
+    readonly lockScreenCalls: Array<{
+      readonly active: boolean;
+      readonly metadata: AudioMetadata | undefined;
+      readonly options: AudioLockScreenOptions | undefined;
+    }> = [];
     readonly options: AudioPlayerOptions | undefined;
     readonly source: AudioSource;
     playCalls = 0;
@@ -43,6 +56,15 @@ const audioMock = vi.hoisted(() => {
     pause(): void {
       this.pauseCalls += 1;
       this.lifecycle.push('pause');
+    }
+
+    setActiveForLockScreen(
+      active: boolean,
+      metadata?: AudioMetadata,
+      options?: AudioLockScreenOptions,
+    ): void {
+      this.lockScreenCalls.push({ active, metadata, options });
+      this.lifecycle.push('lockScreen');
     }
 
     release(): void {
@@ -151,29 +173,38 @@ function appendEvent(events: ReadonlyArray<AudioEvent>, event: AudioEvent) {
   return { context: { events: [...events, event] } };
 }
 
-function createHarness(audioLogic: AudioLogic, uri: string) {
+function setPlatform(os: 'android' | 'ios' | 'web'): void {
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+}
+
+function makeInput(uri: string, overrides: Partial<AudioInput> = {}): AudioInput {
+  return { isLastTrack: false, title: 'The Quiet Library', uri, ...overrides };
+}
+
+function createHarness(audioLogic: AudioLogic, input: AudioInput) {
   const machine = setup({
     actors: { audio: audioLogic },
     schemas: {
-      context: types<{ events: Array<AudioEvent>; uri: string }>(),
+      context: types<{ events: Array<AudioEvent> }>(),
       events: {
         'audio.failed': types<Record<string, never>>(),
         'audio.fileMissing': types<Record<string, never>>(),
         'audio.finished': types<Record<string, never>>(),
         'audio.loaded': types<Record<string, never>>(),
+        'audio.resumedFromNotification': types<Record<string, never>>(),
         'audio.started': types<Record<string, never>>(),
         'audio.stopped': types<Record<string, never>>(),
       },
-      input: types<{ uri: string }>(),
+      input: types<AudioInput>(),
     },
   }).createMachine({
-    context: ({ input }) => ({ events: [], uri: input.uri }),
+    context: () => ({ events: [] }),
     initial: 'active',
     states: {
       active: {
         invoke: {
           id: 'audio',
-          input: ({ context }) => ({ uri: context.uri }),
+          input: () => input,
           src: 'audio',
         },
         on: {
@@ -183,6 +214,8 @@ function createHarness(audioLogic: AudioLogic, uri: string) {
           'audio.finished': ({ context }) =>
             appendEvent(context.events, { type: 'audio.finished' }),
           'audio.loaded': ({ context }) => appendEvent(context.events, { type: 'audio.loaded' }),
+          'audio.resumedFromNotification': ({ context }) =>
+            appendEvent(context.events, { type: 'audio.resumedFromNotification' }),
           'audio.started': ({ context }) => appendEvent(context.events, { type: 'audio.started' }),
           'audio.stopped': ({ context }) => appendEvent(context.events, { type: 'audio.stopped' }),
         },
@@ -190,7 +223,7 @@ function createHarness(audioLogic: AudioLogic, uri: string) {
     },
   });
 
-  return createActor(machine, { input: { uri } });
+  return createActor(machine, { input });
 }
 
 function lastPlayer(): FakePlayer {
@@ -199,6 +232,14 @@ function lastPlayer(): FakePlayer {
     throw new Error('No player was created');
   }
   return player;
+}
+
+function audioChild(actor: ReturnType<typeof createHarness>) {
+  const child = actor.getSnapshot().children.audio;
+  if (!child) {
+    throw new Error('Audio actor was not invoked');
+  }
+  return child;
 }
 
 async function settle(): Promise<void> {
@@ -223,11 +264,12 @@ function deferred() {
 beforeEach(() => {
   audioMock.reset();
   fsMock.reset();
+  setPlatform('web');
 });
 
 test('sends only audio.fileMissing when the file does not exist', async () => {
   const audioLogic = await loadAudio();
-  const actor = createHarness(audioLogic, 'file:///missing/001.mp3');
+  const actor = createHarness(audioLogic, makeInput('file:///missing/001.mp3'));
   actor.start();
 
   await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
@@ -244,7 +286,7 @@ test('sends only audio.fileMissing when the file does not exist', async () => {
 test('sends loaded, started, stopped and finished for status changes', async () => {
   fsMock.state.existing.add('file:///book/001.mp3');
   const audioLogic = await loadAudio();
-  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
+  const actor = createHarness(audioLogic, makeInput('file:///book/001.mp3'));
   actor.start();
   const player = lastPlayer();
 
@@ -307,7 +349,7 @@ test('sends loaded, started, stopped and finished for status changes', async () 
 test('sends audio.failed when the player reports an error', async () => {
   fsMock.state.existing.add('file:///book/001.mp3');
   const audioLogic = await loadAudio();
-  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
+  const actor = createHarness(audioLogic, makeInput('file:///book/001.mp3'));
   actor.start();
   const player = lastPlayer();
 
@@ -323,7 +365,7 @@ test('sends audio.failed when the player reports an error', async () => {
 test('sends audio.stopped near the end when playback stops without finishing', async () => {
   fsMock.state.existing.add('file:///book/001.mp3');
   const audioLogic = await loadAudio();
-  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
+  const actor = createHarness(audioLogic, makeInput('file:///book/001.mp3'));
   actor.start();
   const player = lastPlayer();
 
@@ -346,7 +388,7 @@ test('sends audio.stopped near the end when playback stops without finishing', a
 test('sends audio.finished without audio.stopped when the file finishes', async () => {
   fsMock.state.existing.add('file:///book/001.mp3');
   const audioLogic = await loadAudio();
-  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
+  const actor = createHarness(audioLogic, makeInput('file:///book/001.mp3'));
   actor.start();
   const player = lastPlayer();
 
@@ -377,7 +419,7 @@ test('sends play and pause commands to the player', async () => {
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
   const audioLogic = await loadAudio();
-  const actor = createHarness(audioLogic, uri);
+  const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
   const child = actor.getSnapshot().children.audio;
@@ -396,6 +438,119 @@ test('sends play and pause commands to the player', async () => {
   actor.stop();
 });
 
+test('activates the Android media service once just before the first play', async () => {
+  setPlatform('android');
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { title: 'Dune' }));
+  actor.start();
+  const player = lastPlayer();
+  const child = audioChild(actor);
+  expect(player.lockScreenCalls).toEqual([]);
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  expect(player.lockScreenCalls).toEqual([
+    {
+      active: true,
+      metadata: { title: 'Dune' },
+      options: { isLiveStream: true, showSeekBackward: false, showSeekForward: false },
+    },
+  ]);
+  expect(player.lifecycle).toEqual(['lockScreen', 'play']);
+
+  child.send({ type: 'audio.pause' });
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(2);
+  });
+  expect(player.lockScreenCalls).toHaveLength(1);
+  actor.stop();
+});
+
+test('does not activate the Android media service without playing', async () => {
+  setPlatform('android');
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri));
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  actor.stop();
+  expect(player.lockScreenCalls).toEqual([]);
+});
+
+test('never activates lock screen controls on iOS', async () => {
+  setPlatform('ios');
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri));
+  actor.start();
+  const player = lastPlayer();
+
+  audioChild(actor).send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  expect(player.lockScreenCalls).toEqual([]);
+  actor.stop();
+});
+
+test('reports Android notification resume when sound starts after an app pause', async () => {
+  setPlatform('android');
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri));
+  actor.start();
+  const player = lastPlayer();
+  const child = audioChild(actor);
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  child.send({ type: 'audio.pause' });
+  player.emit(makeStatus({ playing: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.resumedFromNotification' }]);
+  actor.stop();
+});
+
+test('reports audio.started when iOS sound starts after an app pause', async () => {
+  setPlatform('ios');
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri));
+  actor.start();
+  const player = lastPlayer();
+  const child = audioChild(actor);
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  child.send({ type: 'audio.pause' });
+  player.emit(makeStatus({ playing: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.started' }]);
+  actor.stop();
+});
+
 test('sets the sound mode once before the first play', async () => {
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
@@ -403,7 +558,7 @@ test('sets the sound mode once before the first play', async () => {
   const modeGate = deferred();
   audioMock.state.modeHandler = () => modeGate.promise;
 
-  const first = createHarness(audioLogic, uri);
+  const first = createHarness(audioLogic, makeInput(uri));
   first.start();
   const firstPlayer = lastPlayer();
   expect(audioMock.state.modeCalls).toEqual([
@@ -421,7 +576,7 @@ test('sets the sound mode once before the first play', async () => {
   await settle();
   expect(firstPlayer.playCalls).toBe(0);
 
-  const second = createHarness(audioLogic, uri);
+  const second = createHarness(audioLogic, makeInput(uri));
   second.start();
   const secondPlayer = lastPlayer();
   expect(audioMock.state.modeCalls).toHaveLength(1);
@@ -447,7 +602,7 @@ test('still plays when setting the sound mode fails', async () => {
   fsMock.state.existing.add(uri);
   const audioLogic = await loadAudio();
   audioMock.state.modeHandler = () => Promise.reject(new Error('Mode failed'));
-  const actor = createHarness(audioLogic, uri);
+  const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
   const child = actor.getSnapshot().children.audio;
@@ -468,7 +623,7 @@ test('tries setting the sound mode again after a failure', async () => {
   const audioLogic = await loadAudio();
   audioMock.state.modeHandler = () => Promise.reject(new Error('Mode failed'));
 
-  const first = createHarness(audioLogic, uri);
+  const first = createHarness(audioLogic, makeInput(uri));
   first.start();
   const firstPlayer = lastPlayer();
   const firstChild = first.getSnapshot().children.audio;
@@ -481,7 +636,7 @@ test('tries setting the sound mode again after a failure', async () => {
   });
   expect(audioMock.state.modeCalls).toHaveLength(1);
 
-  const second = createHarness(audioLogic, uri);
+  const second = createHarness(audioLogic, makeInput(uri));
   second.start();
   const secondPlayer = lastPlayer();
   const secondChild = second.getSnapshot().children.audio;
@@ -504,7 +659,7 @@ test('does not start sound when paused while the sound setup is pending', async 
   const audioLogic = await loadAudio();
   const modeGate = deferred();
   audioMock.state.modeHandler = () => modeGate.promise;
-  const actor = createHarness(audioLogic, uri);
+  const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
   const child = actor.getSnapshot().children.audio;
@@ -526,7 +681,7 @@ test('stopping the actor while playing pauses the player immediately', async () 
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
   const audioLogic = await loadAudio();
-  const actor = createHarness(audioLogic, uri);
+  const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
   const child = actor.getSnapshot().children.audio;
@@ -553,7 +708,7 @@ test('stopping the actor while loading releases the player immediately', async (
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
   const audioLogic = await loadAudio();
-  const actor = createHarness(audioLogic, uri);
+  const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
 
@@ -577,7 +732,7 @@ test('releases the old player after the delay and sends no later events', async 
   const audioLogic = await loadAudio();
   const modeGate = deferred();
   audioMock.state.modeHandler = () => modeGate.promise;
-  const actor = createHarness(audioLogic, uri);
+  const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
 

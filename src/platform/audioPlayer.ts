@@ -6,8 +6,9 @@ import {
   type AudioStatus,
 } from 'expo-audio';
 import { File } from 'expo-file-system';
+import { Platform } from 'react-native';
 import { createCallbackLogic } from 'xstate';
-import type { AudioCommand } from '../player/audioProtocol.ts';
+import type { AudioCommand, AudioInput } from '../player/audioProtocol.ts';
 
 const releaseDelayMs = 5000;
 
@@ -26,7 +27,7 @@ function ensureAudioMode(): Promise<void> {
   return audioModePromise;
 }
 
-export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
+export const audio = createCallbackLogic<AudioCommand, AudioInput>(
   ({ input, receive, sendBack }) => {
     if (!new File(input.uri).exists) {
       sendBack({ type: 'audio.fileMissing' });
@@ -44,6 +45,8 @@ export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
     let loadedSent = false;
     let finished = false;
     let wasPlaying = false;
+    let wantsToPlay = false;
+    let activatedForLockScreen = false;
 
     const handleStatus = (status: AudioStatus) => {
       if (status.error) {
@@ -58,7 +61,12 @@ export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
 
       if (status.playing && !wasPlaying) {
         wasPlaying = true;
-        sendBack({ type: 'audio.started' });
+        if (Platform.OS === 'android' && !wantsToPlay) {
+          wantsToPlay = true;
+          sendBack({ type: 'audio.resumedFromNotification' });
+        } else {
+          sendBack({ type: 'audio.started' });
+        }
       } else if (!status.playing && wasPlaying) {
         wasPlaying = false;
         if (!status.didJustFinish) {
@@ -78,12 +86,19 @@ export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
     );
 
     const modePromise = ensureAudioMode();
-    let wantsToPlay = false;
     receive((command) => {
       if (command.type === 'audio.play') {
         wantsToPlay = true;
         void modePromise.then(() => {
           if (wantsToPlay) {
+            if (Platform.OS === 'android' && !activatedForLockScreen) {
+              activatedForLockScreen = true;
+              player.setActiveForLockScreen(
+                true,
+                { title: input.title },
+                { isLiveStream: true, showSeekBackward: false, showSeekForward: false },
+              );
+            }
             player.play();
           }
         });

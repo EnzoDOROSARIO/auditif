@@ -1,6 +1,6 @@
 import { createAsyncLogic, createCallbackLogic, setup, types } from 'xstate';
 import type { Book } from '../books/Book.ts';
-import type { AudioCommand } from './audioProtocol.ts';
+import type { AudioCommand, AudioInput } from './audioProtocol.ts';
 
 type NoPayload = Record<never, never>;
 
@@ -10,7 +10,7 @@ const loadBook = createAsyncLogic<Book | null, { bookId: string }>({
   },
 });
 
-const audio = createCallbackLogic<AudioCommand, { uri: string }>({
+const audio = createCallbackLogic<AudioCommand, AudioInput>({
   run: () => {
     throw new Error('not provided');
   },
@@ -25,6 +25,7 @@ export const playerMachine = setup({
       'audio.fileMissing': types<NoPayload>(),
       'audio.finished': types<NoPayload>(),
       'audio.loaded': types<NoPayload>(),
+      'audio.resumedFromNotification': types<NoPayload>(),
       'audio.started': types<NoPayload>(),
       'audio.stopped': types<NoPayload>(),
       pause: types<NoPayload>(),
@@ -89,7 +90,11 @@ export const playerMachine = setup({
       initial: 'opening',
       invoke: {
         id: 'audio',
-        input: ({ context }) => ({ uri: context.book.tracks[context.trackIndex].uri }),
+        input: ({ context }) => ({
+          isLastTrack: context.trackIndex === context.book.tracks.length - 1,
+          title: context.book.title,
+          uri: context.book.tracks[context.trackIndex].uri,
+        }),
         src: 'audio',
       },
       on: {
@@ -134,6 +139,7 @@ export const playerMachine = setup({
         },
         paused: {
           on: {
+            'audio.resumedFromNotification': { target: 'playing' },
             'audio.started': ({ children }, enq) => {
               enq.sendTo(children.audio, { type: 'audio.pause' });
             },
