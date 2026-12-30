@@ -2,7 +2,7 @@ import '../../global.css';
 import { getLocales } from 'expo-localization';
 import { Stack } from 'expo-router';
 import { createLocaleContext } from 'fbtee';
-import { Platform } from 'react-native';
+import { Platform, StatusBar } from 'react-native';
 import catalogs from '../translations/catalogs.json' with { type: 'json' };
 
 const LocaleContext = createLocaleContext({
@@ -18,8 +18,11 @@ const LocaleContext = createLocaleContext({
 
 export default function RootLayout() {
   return (
-    <LocaleContext>
-      <Stack screenOptions={{ headerShown: false }} />
-    </LocaleContext>
+    <>
+      <StatusBar barStyle="dark-content" />
+      <LocaleContext>
+        <Stack screenOptions={{ headerShown: false }} />
+      </LocaleContext>
+    </>
   );
 }
