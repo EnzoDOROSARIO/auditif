@@ -17,8 +17,6 @@
   },
   "dependencies": {
     "@expo/dom-webview": "~58.0.2",
-    "@nkzw/core": "^1.3.1",
-    "@nkzw/stack": "^2.3.2",
     "@xstate/react": "7.0.0-beta.1",
     "expo": "58.0.23",
     "expo-audio": "~58.0.12",
