@@ -10,15 +10,25 @@ import type { Book } from '../books/Book.ts';
 import type { PickedAudioFolder } from '../library/PickedFolder.ts';
 import { importFolder, loadBook, loadBooks } from './bookStorage.ts';
 
+const tagReader = vi.hoisted(() => ({
+  readMp3AlbumTag:
+    vi.fn<
+      (readBytes: (offset: number, length: number) => Promise<Uint8Array>) => Promise<string | null>
+    >(),
+}));
+
 const fs = vi.hoisted(() => {
   type Node = { content: string; kind: 'file' } | { kind: 'directory' };
   type TreeState = {
     beforeCopy:
       | ((source: string, destination: string, call: number) => Promise<void> | void)
       | undefined;
+    beforeOpen: ((uri: string, call: number) => void) | undefined;
     copyCalls: Array<{ destination: string; source: string }>;
     documentUri: string;
+    handles: Array<FakeFileHandle>;
     nodes: Map<string, Node>;
+    openCalls: Array<{ mode: string | undefined; uri: string }>;
     undeletable: Set<string>;
     unreadable: Set<string>;
   };
@@ -26,9 +36,12 @@ const fs = vi.hoisted(() => {
   const trailingSlashes = /\/+$/;
   const state: TreeState = {
     beforeCopy: undefined,
+    beforeOpen: undefined,
     copyCalls: [],
     documentUri: 'file:///documents',
+    handles: [],
     nodes: new Map(),
+    openCalls: [],
     undeletable: new Set(),
     unreadable: new Set(),
   };
@@ -82,6 +95,34 @@ const fs = vi.hoisted(() => {
     }
   }
 
+  class FakeFileHandle {
+    offset: number | null = 0;
+    closed = false;
+    readonly uri: string;
+    private readonly bytes: Uint8Array;
+
+    constructor(uri: string, content: string) {
+      this.uri = uri;
+      this.bytes = new TextEncoder().encode(content);
+    }
+
+    async readBytes(length: number): Promise<Uint8Array> {
+      if (this.closed) {
+        throw new Error('File handle is closed');
+      }
+      const start = this.offset ?? 0;
+      const end = Math.min(start + length, this.bytes.length);
+      const chunk = this.bytes.slice(start, end);
+      this.offset = end;
+      return chunk;
+    }
+
+    close(): void {
+      this.closed = true;
+      this.offset = null;
+    }
+  }
+
   class FakeFile {
     readonly uri: string;
 
@@ -112,6 +153,22 @@ const fs = vi.hoisted(() => {
     async write(content: string, _options?: FileWriteOptions): Promise<void> {
       ensureParentDirs(this.uri);
       state.nodes.set(normalize(this.uri), { content, kind: 'file' });
+    }
+
+    open(mode?: string): FakeFileHandle {
+      const key = normalize(this.uri);
+      const call = state.openCalls.length + 1;
+      state.openCalls.push({ mode, uri: key });
+      if (state.beforeOpen) {
+        state.beforeOpen(key, call);
+      }
+      const node = state.nodes.get(key);
+      if (!node || node.kind !== 'file') {
+        throw new Error('File does not exist');
+      }
+      const handle = new FakeFileHandle(key, node.content);
+      state.handles.push(handle);
+      return handle;
     }
 
     async copy(destination: FakeFile | FakeDirectory, _options?: RelocationOptions): Promise<void> {
@@ -233,9 +290,12 @@ const fs = vi.hoisted(() => {
 
   const reset = () => {
     state.beforeCopy = undefined;
+    state.beforeOpen = undefined;
     state.copyCalls = [];
     state.documentUri = 'file:///documents';
+    state.handles = [];
     state.nodes = new Map([[state.documentUri, { kind: 'directory' }]]);
+    state.openCalls = [];
     state.undeletable = new Set();
     state.unreadable = new Set();
   };
@@ -296,7 +356,7 @@ const fs = vi.hoisted(() => {
     FakeFile,
     hasDirectory: isDirectory,
     hasFile: isFile,
-    module: { Directory: FakeDirectory, File: FakeFile, Paths },
+    module: { Directory: FakeDirectory, File: FakeFile, FileMode: { ReadOnly: 'r' }, Paths },
     moveDocument,
     readFile,
     reset,
@@ -305,6 +365,7 @@ const fs = vi.hoisted(() => {
 });
 
 vi.mock('expo-file-system', () => fs.module);
+vi.mock('../books/mp3AlbumTag.ts', () => tagReader);
 
 async function importBook(folder: PickedAudioFolder): Promise<Book> {
   const actor = createActor(importFolder, { input: folder });
@@ -350,6 +411,8 @@ const duneFolder: PickedAudioFolder = {
 
 beforeEach(() => {
   fs.reset();
+  tagReader.readMp3AlbumTag.mockReset();
+  tagReader.readMp3AlbumTag.mockResolvedValue(null);
 });
 
 test('imports a folder then loads the same book in order', async () => {
@@ -359,22 +422,46 @@ test('imports a folder then loads the same book in order', async () => {
   const imported = await importBook(duneFolder);
 
   expect(imported.title).toBe('Dune');
-  expect(imported.tracks.map(({ fileName }) => fileName)).toEqual(['001.m4a', '002.mp3']);
-  expect(imported.tracks.map(({ uri }) => uri)).toEqual([
-    `file:///documents/books/${imported.id}/001.m4a`,
-    `file:///documents/books/${imported.id}/002.mp3`,
+  expect(imported.chapters).toEqual([
+    { name: 'Chapter 2', uri: `file:///documents/books/${imported.id}/001.m4a` },
+    { name: 'Chapter 10', uri: `file:///documents/books/${imported.id}/002.mp3` },
   ]);
   expect(fs.readFile(`file:///documents/books/${imported.id}/001.m4a`)).toBe('two');
   expect(fs.readFile(`file:///documents/books/${imported.id}/002.mp3`)).toBe('ten');
   expect(fs.readFile(`file:///documents/books/${imported.id}/book.json`)).toBe(
-    '{"fileNames":["001.m4a","002.mp3"],"title":"Dune"}',
+    '{"chapters":[{"fileName":"001.m4a","name":"Chapter 2"},{"fileName":"002.mp3","name":"Chapter 10"}],"title":"Dune"}',
   );
+  expect(fs.state.openCalls).toEqual([]);
+  expect(tagReader.readMp3AlbumTag).not.toHaveBeenCalled();
 
   await expect(loadAll()).resolves.toEqual([imported]);
   await expect(loadOne(imported.id)).resolves.toEqual(imported);
 });
 
-test('rebuilds track addresses from the new document address', async () => {
+test('keeps chapter names exactly and only removes their audio extension', async () => {
+  fs.addFile('file:///picked/03 - Chapitre 1.mp3', 'one');
+  fs.addFile('file:///picked/Part 1.5 (live).M4B', 'two');
+  fs.addFile('file:///picked/ 04  Intro (final) .m4a', 'three');
+
+  const imported = await importBook({
+    audioFiles: [
+      { name: '03 - Chapitre 1.mp3', uri: 'file:///picked/03 - Chapitre 1.mp3' },
+      { name: 'Part 1.5 (live).M4B', uri: 'file:///picked/Part 1.5 (live).M4B' },
+      { name: ' 04  Intro (final) .m4a', uri: 'file:///picked/ 04  Intro (final) .m4a' },
+    ],
+    title: 'Dune',
+  });
+
+  expect(imported.chapters.map(({ name }) => name)).toEqual([
+    '03 - Chapitre 1',
+    'Part 1.5 (live)',
+    ' 04  Intro (final) ',
+  ]);
+  await expect(loadAll()).resolves.toEqual([imported]);
+  await expect(loadOne(imported.id)).resolves.toEqual(imported);
+});
+
+test('rebuilds chapter addresses from the new document address', async () => {
   fs.addFile('file:///picked/01.mp3', 'one');
   const imported = await importBook({
     audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
@@ -387,12 +474,133 @@ test('rebuilds track addresses from the new document address', async () => {
   expect(loaded).toHaveLength(1);
   expect(loaded[0]?.id).toBe(imported.id);
   expect(loaded[0]?.title).toBe('Dune');
-  expect(loaded[0]?.tracks).toEqual([
+  expect(loaded[0]?.chapters).toEqual([
     {
-      fileName: '001.mp3',
+      name: '01',
       uri: `file:///moved/documents/books/${imported.id}/001.mp3`,
     },
   ]);
+});
+
+test('uses the album tag of the first mp3 copy as the book title', async () => {
+  fs.addFile('file:///picked/01.mp3', 'ID3album');
+  fs.addFile('file:///picked/02.mp3', 'second');
+  tagReader.readMp3AlbumTag.mockImplementation(async (readBytes) => {
+    const bytes = await readBytes(3, 5);
+    expect(new TextDecoder().decode(bytes)).toBe('album');
+    return 'The Album';
+  });
+
+  const imported = await importBook({
+    audioFiles: [
+      { name: '01.mp3', uri: 'file:///picked/01.mp3' },
+      { name: '02.mp3', uri: 'file:///picked/02.mp3' },
+    ],
+    title: 'Folder Name',
+  });
+
+  expect(imported.title).toBe('The Album');
+  expect(tagReader.readMp3AlbumTag).toHaveBeenCalledTimes(1);
+  expect(fs.state.openCalls).toEqual([
+    { mode: 'r', uri: `file:///documents/books/${imported.id}/001.mp3` },
+  ]);
+  expect(fs.state.handles).toHaveLength(1);
+  expect(fs.state.handles.every((handle) => handle.closed)).toBe(true);
+  expect(fs.readFile(`file:///documents/books/${imported.id}/book.json`)).toBe(
+    '{"chapters":[{"fileName":"001.mp3","name":"01"},{"fileName":"002.mp3","name":"02"}],"title":"The Album"}',
+  );
+  await expect(loadAll()).resolves.toEqual([imported]);
+  await expect(loadOne(imported.id)).resolves.toEqual(imported);
+});
+
+test('reads the album tag when the first mp3 extension is uppercase', async () => {
+  fs.addFile('file:///picked/One.MP3', 'audio');
+  tagReader.readMp3AlbumTag.mockResolvedValue('Upper Album');
+
+  const imported = await importBook({
+    audioFiles: [{ name: 'One.MP3', uri: 'file:///picked/One.MP3' }],
+    title: 'Folder Name',
+  });
+
+  expect(imported.title).toBe('Upper Album');
+  expect(fs.state.openCalls).toEqual([
+    { mode: 'r', uri: `file:///documents/books/${imported.id}/001.MP3` },
+  ]);
+  expect(fs.state.handles.every((handle) => handle.closed)).toBe(true);
+});
+
+test('keeps the folder title when the first mp3 has no album tag', async () => {
+  fs.addFile('file:///picked/01.mp3', 'audio');
+  tagReader.readMp3AlbumTag.mockResolvedValue(null);
+
+  const imported = await importBook({
+    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    title: 'Dune',
+  });
+
+  expect(imported.title).toBe('Dune');
+  expect(tagReader.readMp3AlbumTag).toHaveBeenCalledTimes(1);
+  expect(fs.state.handles.every((handle) => handle.closed)).toBe(true);
+});
+
+test('keeps the folder title and closes the handle when the tag reader throws', async () => {
+  fs.addFile('file:///picked/01.mp3', 'audio');
+  tagReader.readMp3AlbumTag.mockImplementation(async (readBytes) => {
+    await readBytes(0, 1);
+    throw new Error('Broken tag');
+  });
+
+  const imported = await importBook({
+    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    title: 'Dune',
+  });
+
+  expect(imported.title).toBe('Dune');
+  expect(fs.state.handles).toHaveLength(1);
+  expect(fs.state.handles.every((handle) => handle.closed)).toBe(true);
+  expect(fs.readFile(`file:///documents/books/${imported.id}/001.mp3`)).toBe('audio');
+  await expect(loadAll()).resolves.toEqual([imported]);
+});
+
+test('keeps the folder title and imports when opening the copy throws', async () => {
+  fs.addFile('file:///picked/01.mp3', 'audio');
+  tagReader.readMp3AlbumTag.mockImplementation(async (readBytes) => {
+    await readBytes(0, 1);
+    return 'The Album';
+  });
+  fs.state.beforeOpen = () => {
+    throw new Error('Cannot open');
+  };
+
+  const imported = await importBook({
+    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    title: 'Dune',
+  });
+
+  expect(imported.title).toBe('Dune');
+  expect(fs.state.openCalls).toHaveLength(1);
+  expect(fs.state.handles.every((handle) => handle.closed)).toBe(true);
+  expect(fs.readFile(`file:///documents/books/${imported.id}/book.json`)).toBe(
+    '{"chapters":[{"fileName":"001.mp3","name":"01"}],"title":"Dune"}',
+  );
+  await expect(loadAll()).resolves.toEqual([imported]);
+});
+
+test('does not open a copy when the first file is not an mp3', async () => {
+  fs.addFile('file:///picked/Part 1.m4a', 'one');
+  fs.addFile('file:///picked/Part 2.mp3', 'two');
+
+  const imported = await importBook({
+    audioFiles: [
+      { name: 'Part 1.m4a', uri: 'file:///picked/Part 1.m4a' },
+      { name: 'Part 2.mp3', uri: 'file:///picked/Part 2.mp3' },
+    ],
+    title: 'Dune',
+  });
+
+  expect(imported.title).toBe('Dune');
+  expect(fs.state.openCalls).toEqual([]);
+  expect(tagReader.readMp3AlbumTag).not.toHaveBeenCalled();
 });
 
 test('deletes the book folder when the second copy fails', async () => {
@@ -485,12 +693,12 @@ test('leaves out books with a broken or unreadable book.json and keeps their fil
   });
   fs.addDirectory('file:///documents/books/broken01');
   fs.addFile('file:///documents/books/broken01/001.mp3', 'audio');
-  fs.addFile('file:///documents/books/broken01/book.json', '{"fileNames":[],"title":"Broken"}');
+  fs.addFile('file:///documents/books/broken01/book.json', '{"chapters":[],"title":"Broken"}');
   fs.addDirectory('file:///documents/books/unread01');
   fs.addFile('file:///documents/books/unread01/001.mp3', 'audio');
   fs.addFile(
     'file:///documents/books/unread01/book.json',
-    '{"fileNames":["001.mp3"],"title":"Unreadable"}',
+    '{"chapters":[{"fileName":"001.mp3","name":"001"}],"title":"Unreadable"}',
   );
   fs.state.unreadable.add('file:///documents/books/unread01/book.json');
   fs.addDirectory('file:///documents/books/malform1');
@@ -502,6 +710,25 @@ test('leaves out books with a broken or unreadable book.json and keeps their fil
     expect(fs.hasDirectory(`file:///documents/books/${id}`)).toBe(true);
     expect(fs.hasFile(`file:///documents/books/${id}/001.mp3`)).toBe(true);
   }
+});
+
+test('leaves out a book with the old manifest shape, keeps its files, and returns null', async () => {
+  fs.addFile('file:///picked/01.mp3', 'one');
+  const valid = await importBook({
+    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    title: 'Dune',
+  });
+  fs.addDirectory('file:///documents/books/oldshape');
+  fs.addFile('file:///documents/books/oldshape/001.mp3', 'old audio');
+  fs.addFile(
+    'file:///documents/books/oldshape/book.json',
+    '{"fileNames":["001.mp3"],"title":"Old"}',
+  );
+
+  await expect(loadAll()).resolves.toEqual([valid]);
+  expect(fs.hasDirectory('file:///documents/books/oldshape')).toBe(true);
+  expect(fs.hasFile('file:///documents/books/oldshape/001.mp3')).toBe(true);
+  await expect(loadOne('oldshape')).resolves.toBeNull();
 });
 
 test('sorts books by title in natural order', async () => {
@@ -539,7 +766,10 @@ test('returns null when the book manifest is broken', async () => {
 test.each(['..', '../escape', 'a/b', '', 'UPPER123', 'short'])(
   'returns null for an impossible book id %j',
   async (bookId) => {
-    fs.addFile('file:///documents/escape/book.json', '{"fileNames":["001.mp3"],"title":"Escape"}');
+    fs.addFile(
+      'file:///documents/escape/book.json',
+      '{"chapters":[{"fileName":"001.mp3","name":"Escape"}],"title":"Escape"}',
+    );
     await expect(loadOne(bookId)).resolves.toBeNull();
   },
 );

@@ -3,7 +3,8 @@ import { fbs } from 'fbtee';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeftIcon } from '../ui/ChevronLeftIcon.tsx';
+import { AlertMessage } from '../ui/AlertMessage.tsx';
+import { BackButton } from '../ui/BackButton.tsx';
 import { FilledButton } from '../ui/FilledButton.tsx';
 import { PauseIcon } from '../ui/PauseIcon.tsx';
 import { PlayIcon } from '../ui/PlayIcon.tsx';
@@ -11,21 +12,10 @@ import type { PlayerMachine } from './playerMachine.ts';
 
 type PlayerScreenProps = {
   readonly bookId: string;
+  readonly chapterIndex: number;
   readonly machine: PlayerMachine;
   readonly onBack: () => void;
 };
-
-function AlertMessage({ children }: { readonly children: ReactNode }) {
-  return (
-    <Text
-      accessibilityLiveRegion="polite"
-      accessibilityRole="alert"
-      className="text-center text-lg text-foreground"
-    >
-      {children}
-    </Text>
-  );
-}
 
 function PlayPauseButton({
   isPause,
@@ -56,12 +46,13 @@ function PlayPauseButton({
   );
 }
 
-export function PlayerScreen({ bookId, machine, onBack }: PlayerScreenProps) {
+export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerScreenProps) {
   const insets = useSafeAreaInsets();
-  const [snapshot, send] = useActor(machine, { input: { bookId } });
-  const title = snapshot.context.book?.title ?? null;
+  const [snapshot, send] = useActor(machine, { input: { bookId, chapterIndex } });
+  const book = snapshot.context.book;
+  const chapter = book?.chapters[snapshot.context.chapterIndex] ?? null;
   const isPause =
-    snapshot.matches({ openTrack: 'starting' }) || snapshot.matches({ openTrack: 'playing' });
+    snapshot.matches({ openChapter: 'starting' }) || snapshot.matches({ openChapter: 'playing' });
 
   let content: ReactNode = null;
   if (snapshot.matches('bookMissing')) {
@@ -131,29 +122,30 @@ export function PlayerScreen({ bookId, machine, onBack }: PlayerScreenProps) {
       className="flex-1 bg-background"
       style={{ paddingBottom: insets.bottom, paddingTop: insets.top }}
     >
-      <View className="px-3 pt-2">
-        <Pressable
-          accessibilityLabel={fbs(
-            'Back to my books',
-            'Accessibility label for the back button on the player screen',
-          )}
-          accessibilityRole="button"
-          className="size-12 items-center justify-center rounded-full active:bg-muted"
-          onPress={onBack}
-        >
-          <ChevronLeftIcon />
-        </Pressable>
-      </View>
+      <BackButton
+        label={fbs(
+          'Back to the chapters',
+          'Accessibility label for the back button on the player screen',
+        )}
+        onPress={onBack}
+      />
       <View className="flex-1 px-6 pt-4 pb-10">
-        {title ? (
-          <Text
-            accessibilityRole="header"
-            className="text-3xl font-semibold tracking-tight text-foreground"
-            numberOfLines={4}
-          >
-            {title}
-          </Text>
-        ) : null}
+        <View className="gap-1">
+          {chapter ? (
+            <Text
+              accessibilityRole="header"
+              className="text-3xl font-semibold tracking-tight text-foreground"
+              numberOfLines={4}
+            >
+              {chapter.name}
+            </Text>
+          ) : null}
+          {book ? (
+            <Text className="text-base text-foreground/70" numberOfLines={2}>
+              {book.title}
+            </Text>
+          ) : null}
+        </View>
         <View className="flex-1 items-center justify-end gap-6">{content}</View>
       </View>
     </View>

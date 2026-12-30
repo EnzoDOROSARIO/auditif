@@ -14,9 +14,9 @@ const IMPORT_FAILED_MESSAGE = 'The folder could not be imported. Try again.';
 const LOAD_FAILED_MESSAGE = 'Your books could not be loaded.';
 
 const makeBook = (id: string, title: string): Book => ({
+  chapters: [{ name: id, uri: `file:///${id}.mp3` }],
   id,
   title,
-  tracks: [{ fileName: `${id}.mp3`, uri: `file:///${id}.mp3` }],
 });
 
 const makeFolder = (title: string): PickedAudioFolder => ({

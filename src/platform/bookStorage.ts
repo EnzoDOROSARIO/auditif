@@ -1,16 +1,15 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import { createAsyncLogic } from 'xstate';
-import type { Book, NonEmptyArray, Track } from '../books/Book.ts';
-import { sortInListeningOrder } from '../books/listeningOrder.ts';
+import type { Book, Chapter, NonEmptyArray } from '../books/Book.ts';
+import { sortInListeningOrder, stripAudioExtension } from '../books/listeningOrder.ts';
+import { readMp3AlbumTag } from '../books/mp3AlbumTag.ts';
 import type { PickedAudioFolder } from '../library/PickedFolder.ts';
 
 const manifestName = 'book.json';
 const bookIdPattern = /^[0-9a-z]{8,32}$/;
 
-type Manifest = {
-  readonly fileNames: NonEmptyArray<string>;
-  readonly title: string;
-};
+type StoredChapter = { readonly fileName: string; readonly name: string };
+type Manifest = { readonly chapters: NonEmptyArray<StoredChapter>; readonly title: string };
 
 function getBooksDirectory(): Directory {
   return new Directory(Paths.document, 'books');
@@ -54,42 +53,49 @@ function parseManifest(text: string): Manifest | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
-  if (!('title' in value) || !('fileNames' in value)) {
+  if (!('title' in value) || !('chapters' in value)) {
     return null;
   }
 
-  const { fileNames, title } = value;
-  if (typeof title !== 'string' || !isUnknownArray(fileNames)) {
+  const { chapters, title } = value;
+  if (typeof title !== 'string' || !isUnknownArray(chapters)) {
     return null;
   }
 
-  const names: Array<string> = [];
-  for (const fileName of fileNames) {
-    if (typeof fileName !== 'string') {
+  const storedChapters: Array<StoredChapter> = [];
+  for (const chapter of chapters) {
+    if (typeof chapter !== 'object' || chapter === null) {
       return null;
     }
-    names.push(fileName);
+    if (!('fileName' in chapter) || !('name' in chapter)) {
+      return null;
+    }
+    const { fileName, name } = chapter;
+    if (typeof fileName !== 'string' || typeof name !== 'string') {
+      return null;
+    }
+    storedChapters.push({ fileName, name });
   }
 
-  const [first, ...rest] = names;
+  const [first, ...rest] = storedChapters;
   if (first === undefined) {
     return null;
   }
-  return { fileNames: [first, ...rest], title };
+  return { chapters: [first, ...rest], title };
 }
 
 function buildBook(bookId: string, manifest: Manifest): Book {
   const directory = getBookDirectory(bookId);
-  const [first, ...rest] = manifest.fileNames;
-  const makeTrack = (fileName: string): Track => ({
-    fileName,
-    uri: new File(directory, fileName).uri,
+  const [first, ...rest] = manifest.chapters;
+  const makeChapter = (chapter: StoredChapter): Chapter => ({
+    name: chapter.name,
+    uri: new File(directory, chapter.fileName).uri,
   });
 
   return {
+    chapters: [makeChapter(first), ...rest.map((chapter) => makeChapter(chapter))],
     id: bookId,
     title: manifest.title,
-    tracks: [makeTrack(first), ...rest.map((fileName) => makeTrack(fileName))],
   };
 }
 
@@ -111,6 +117,30 @@ function deleteDirectoryQuietly(directory: Directory): void {
   }
 }
 
+function closeHandleQuietly(handle: FileHandle | null): void {
+  try {
+    handle?.close();
+  } catch {
+    return;
+  }
+}
+
+async function readAlbumTitle(file: File): Promise<string | null> {
+  let handle: FileHandle | null = null;
+  try {
+    handle = file.open(FileMode.ReadOnly);
+    const openHandle = handle;
+    return await readMp3AlbumTag(async (offset, length) => {
+      openHandle.offset = offset;
+      return await openHandle.readBytes(length);
+    });
+  } catch {
+    return null;
+  } finally {
+    closeHandleQuietly(handle);
+  }
+}
+
 export const importFolder = createAsyncLogic<Book, PickedAudioFolder>({
   run: async ({ input, signal }) => {
     const booksDirectory = getBooksDirectory();
@@ -121,22 +151,30 @@ export const importFolder = createAsyncLogic<Book, PickedAudioFolder>({
     try {
       directory.create();
 
-      const fileNames: Array<string> = [];
+      const chapters: Array<StoredChapter> = [];
       for (const [index, audioFile] of input.audioFiles.entries()) {
         const fileName = copiedFileName(index, audioFile.name);
         await new File(audioFile.uri).copy(new File(directory, fileName));
         if (signal.aborted) {
           throw new Error('Import cancelled');
         }
-        fileNames.push(fileName);
+        chapters.push({ fileName, name: stripAudioExtension(audioFile.name) });
       }
 
-      const [first, ...rest] = fileNames;
+      const [first, ...rest] = chapters;
       if (first === undefined) {
         throw new Error('A picked folder must contain an audio file');
       }
 
-      const manifest: Manifest = { fileNames: [first, ...rest], title: input.title };
+      let title = input.title;
+      if (extensionOf(input.audioFiles[0].name).toLowerCase() === '.mp3') {
+        const album = await readAlbumTitle(new File(directory, first.fileName));
+        if (album !== null) {
+          title = album;
+        }
+      }
+
+      const manifest: Manifest = { chapters: [first, ...rest], title };
       await new File(directory, manifestName).write(JSON.stringify(manifest));
       if (signal.aborted) {
         throw new Error('Import cancelled');

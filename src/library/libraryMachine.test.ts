@@ -5,9 +5,9 @@ import { libraryMachine } from './libraryMachine.ts';
 import type { FolderPickResult, PickedAudioFolder } from './PickedFolder.ts';
 
 const makeBook = (id: string, title: string): Book => ({
+  chapters: [{ name: id, uri: `file:///${id}.mp3` }],
   id,
   title,
-  tracks: [{ fileName: `${id}.mp3`, uri: `file:///${id}.mp3` }],
 });
 
 const makeFolder = (title: string): PickedAudioFolder => ({

@@ -7,12 +7,13 @@ import type {
   AudioSource,
   AudioStatus,
 } from 'expo-audio';
+import type { DirectoryCreateOptions, FileWriteOptions, RelocationOptions } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
-import { createActor, waitFor } from 'xstate';
+import { createActor, toPromise, waitFor } from 'xstate';
 import { playerMachine } from '../player/playerMachine.ts';
 import { audio } from './audioPlayer.ts';
-import { loadBook } from './bookStorage.ts';
+import { importFolder, loadBook } from './bookStorage.ts';
 
 const audioMock = vi.hoisted(() => {
   type StatusListener = (status: AudioStatus) => void;
@@ -96,7 +97,7 @@ const audioMock = vi.hoisted(() => {
 });
 
 const fsMock = vi.hoisted(() => {
-  type Node = { content: string; kind: 'file' } | { kind: 'directory' };
+  type Node = { bytes: Uint8Array; kind: 'file' } | { kind: 'directory' };
   type FsState = { documentUri: string; nodes: Map<string, Node> };
 
   const trailingSlashes = /\/+$/;
@@ -107,6 +108,12 @@ const fsMock = vi.hoisted(() => {
 
   function normalize(uri: string): string {
     return uri.replace(trailingSlashes, '');
+  }
+
+  function basename(uri: string): string {
+    const decoded = decodeURIComponent(normalize(uri));
+    const slash = decoded.lastIndexOf('/');
+    return slash === -1 ? decoded : decoded.slice(slash + 1);
   }
 
   function joinUris(parts: ReadonlyArray<string | FakeFile | FakeDirectory>): string {
@@ -148,11 +155,43 @@ const fsMock = vi.hoisted(() => {
     }
   }
 
+  class FakeFileHandle {
+    offset: number | null = 0;
+    closed = false;
+    readonly uri: string;
+    private readonly bytes: Uint8Array;
+
+    constructor(uri: string, bytes: Uint8Array) {
+      this.uri = uri;
+      this.bytes = bytes;
+    }
+
+    async readBytes(length: number): Promise<Uint8Array> {
+      if (this.closed) {
+        throw new Error('File handle is closed');
+      }
+      const start = this.offset ?? 0;
+      const end = Math.min(start + length, this.bytes.length);
+      const chunk = this.bytes.slice(start, end);
+      this.offset = end;
+      return chunk;
+    }
+
+    close(): void {
+      this.closed = true;
+      this.offset = null;
+    }
+  }
+
   class FakeFile {
     readonly uri: string;
 
     constructor(...uris: Array<string | FakeFile | FakeDirectory>) {
       this.uri = joinUris(uris);
+    }
+
+    get name(): string {
+      return basename(this.uri);
     }
 
     get exists(): boolean {
@@ -164,7 +203,45 @@ const fsMock = vi.hoisted(() => {
       if (!node || node.kind !== 'file') {
         throw new Error('File does not exist');
       }
-      return node.content;
+      return new TextDecoder().decode(node.bytes);
+    }
+
+    async write(content: string, _options?: FileWriteOptions): Promise<void> {
+      ensureParentDirs(this.uri);
+      state.nodes.set(normalize(this.uri), {
+        bytes: new TextEncoder().encode(content),
+        kind: 'file',
+      });
+    }
+
+    open(_mode?: string): FakeFileHandle {
+      const key = normalize(this.uri);
+      const node = state.nodes.get(key);
+      if (!node || node.kind !== 'file') {
+        throw new Error('File does not exist');
+      }
+      return new FakeFileHandle(key, node.bytes);
+    }
+
+    async copy(destination: FakeFile | FakeDirectory, _options?: RelocationOptions): Promise<void> {
+      const destinationUri =
+        'list' in destination ? joinUris([destination.uri, this.name]) : destination.uri;
+      const sourceNode = state.nodes.get(normalize(this.uri));
+      if (!sourceNode || sourceNode.kind !== 'file') {
+        throw new Error('Source file does not exist');
+      }
+      const destinationKey = normalize(destinationUri);
+      const destinationParent = destinationKey.slice(0, destinationKey.lastIndexOf('/'));
+      if (!isDirectory(destinationParent)) {
+        throw new Error('Destination folder does not exist');
+      }
+      if (isFile(destinationUri)) {
+        throw new Error('Destination already exists');
+      }
+      state.nodes.set(destinationKey, {
+        bytes: sourceNode.bytes.slice(),
+        kind: 'file',
+      });
     }
   }
 
@@ -176,8 +253,64 @@ const fsMock = vi.hoisted(() => {
       this.uri = joined.endsWith('/') ? joined : `${joined}/`;
     }
 
+    get name(): string {
+      return basename(this.uri);
+    }
+
     get exists(): boolean {
       return isDirectory(this.uri);
+    }
+
+    create(options: DirectoryCreateOptions = {}): void {
+      const key = normalize(this.uri);
+      const existing = state.nodes.get(key);
+      if (existing) {
+        if (existing.kind !== 'directory') {
+          throw new Error('A file already exists at this path');
+        }
+        if (!options.idempotent) {
+          throw new Error('Directory already exists');
+        }
+        return;
+      }
+      if (options.intermediates) {
+        ensureParentDirs(key);
+      } else {
+        const parent = key.slice(0, key.lastIndexOf('/'));
+        if (!isDirectory(parent)) {
+          throw new Error('Parent directory does not exist');
+        }
+      }
+      state.nodes.set(key, { kind: 'directory' });
+    }
+
+    delete(): void {
+      const key = normalize(this.uri);
+      if (!isDirectory(key)) {
+        throw new Error('Directory does not exist');
+      }
+      for (const nodeUri of state.nodes.keys()) {
+        if (nodeUri === key || nodeUri.startsWith(`${key}/`)) {
+          state.nodes.delete(nodeUri);
+        }
+      }
+    }
+
+    list(): Array<FakeFile | FakeDirectory> {
+      const key = normalize(this.uri);
+      const prefix = `${key}/`;
+      const entries: Array<FakeFile | FakeDirectory> = [];
+      for (const [uri, node] of state.nodes) {
+        if (!uri.startsWith(prefix)) {
+          continue;
+        }
+        const rest = uri.slice(prefix.length);
+        if (rest.includes('/')) {
+          continue;
+        }
+        entries.push(node.kind === 'directory' ? new FakeDirectory(uri) : new FakeFile(uri));
+      }
+      return entries;
     }
   }
 
@@ -192,16 +325,19 @@ const fsMock = vi.hoisted(() => {
     state.nodes = new Map([[state.documentUri, { kind: 'directory' }]]);
   };
 
-  const addFile = (uri: string, content = '') => {
+  const addFile = (uri: string, content: string | Uint8Array = '') => {
     ensureParentDirs(uri);
-    state.nodes.set(normalize(uri), { content, kind: 'file' });
+    state.nodes.set(normalize(uri), {
+      bytes: typeof content === 'string' ? new TextEncoder().encode(content) : content,
+      kind: 'file',
+    });
   };
 
   return {
     addFile,
     FakeDirectory,
     FakeFile,
-    module: { Directory: FakeDirectory, File: FakeFile, Paths },
+    module: { Directory: FakeDirectory, File: FakeFile, FileMode: { ReadOnly: 'r' }, Paths },
     reset,
     state,
   };
@@ -249,8 +385,17 @@ function playerAt(index: number): FakePlayer {
   return player;
 }
 
-function storeBook(fileNames: ReadonlyArray<string>): void {
-  fsMock.addFile(`${bookDirectory}/book.json`, JSON.stringify({ fileNames, title: 'Dune' }));
+function storeBook(chapterFiles: ReadonlyArray<string>): void {
+  fsMock.addFile(
+    `${bookDirectory}/book.json`,
+    JSON.stringify({
+      chapters: chapterFiles.map((chapterFile) => ({
+        fileName: chapterFile,
+        name: chapterFile.replace(/\.[^.]+$/, ''),
+      })),
+      title: 'Dune',
+    }),
+  );
 }
 
 function setPlatform(os: 'android' | 'ios' | 'web'): void {
@@ -270,21 +415,62 @@ async function startFirstFile(): Promise<{
   fsMock.addFile(firstUri, 'one');
   fsMock.addFile(secondUri, 'two');
   storeBook(['001.mp3', '002.mp3']);
-  const actor = createActor(machine, { input: { bookId } }).start();
-  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'opening' }), {
+  const actor = createActor(machine, { input: { bookId, chapterIndex: 0 } }).start();
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
     timeout: 1000,
   });
   const firstPlayer = playerAt(0);
   firstPlayer.emit(makeStatus({ isLoaded: true }));
-  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'paused' }), {
-    timeout: 1000,
-  });
-  actor.send({ type: 'play' });
-  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'playing' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
     timeout: 1000,
   });
   await flushMicrotasks();
   return { actor, firstPlayer };
+}
+
+function concatBytes(...parts: ReadonlyArray<Uint8Array>): Uint8Array {
+  const result = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    result.set(part, offset);
+    offset += part.length;
+  }
+  return result;
+}
+
+function uint(value: number, byteCount: number): Uint8Array {
+  const result = new Uint8Array(byteCount);
+  let remaining = value;
+  for (let index = byteCount - 1; index >= 0; index -= 1) {
+    result[index] = remaining % 256;
+    remaining = Math.floor(remaining / 256);
+  }
+  return result;
+}
+
+function synchsafe(value: number): Uint8Array {
+  return Uint8Array.of(
+    Math.floor(value / 2_097_152) % 128,
+    Math.floor(value / 16_384) % 128,
+    Math.floor(value / 128) % 128,
+    value % 128,
+  );
+}
+
+function mp3WithAlbum(album: string): Uint8Array {
+  const payload = concatBytes(Uint8Array.of(3), new TextEncoder().encode(album));
+  const frame = concatBytes(
+    new TextEncoder().encode('TALB'),
+    uint(payload.length, 4),
+    Uint8Array.of(0, 0),
+    payload,
+  );
+  const header = concatBytes(
+    new TextEncoder().encode('ID3'),
+    Uint8Array.of(3, 0, 0),
+    synchsafe(frame.length),
+  );
+  return concatBytes(header, frame, new TextEncoder().encode('audio'));
 }
 
 beforeEach(() => {
@@ -297,9 +483,9 @@ test('plays both stored files and finishes through the real player machine', asy
   fsMock.addFile(firstUri, 'one');
   fsMock.addFile(secondUri, 'two');
   storeBook(['001.mp3', '002.mp3']);
-  const actor = createActor(machine, { input: { bookId } }).start();
+  const actor = createActor(machine, { input: { bookId, chapterIndex: 0 } }).start();
 
-  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'opening' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
     timeout: 1000,
   });
   expect(audioMock.state.players).toHaveLength(1);
@@ -308,13 +494,7 @@ test('plays both stored files and finishes through the real player machine', asy
   expect(firstPlayer.playCalls).toBe(0);
 
   firstPlayer.emit(makeStatus({ isLoaded: true }));
-  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'paused' }), {
-    timeout: 1000,
-  });
-  expect(firstPlayer.playCalls).toBe(0);
-
-  actor.send({ type: 'play' });
-  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'playing' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
     timeout: 1000,
   });
   await vi.waitFor(() => {
@@ -331,7 +511,7 @@ test('plays both stored files and finishes through the real player machine', asy
     }),
   );
 
-  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'starting' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
     timeout: 1000,
   });
   expect(audioMock.state.players).toHaveLength(2);
@@ -341,7 +521,7 @@ test('plays both stored files and finishes through the real player machine', asy
   expect(secondPlayer.playCalls).toBe(0);
 
   secondPlayer.emit(makeStatus({ isLoaded: true }));
-  await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'playing' }), {
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
     timeout: 1000,
   });
   await vi.waitFor(() => {
@@ -415,7 +595,7 @@ test.each(['ios', 'android'] as const)(
           playing: false,
         }),
       );
-      await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'starting' }), {
+      await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
         timeout: 1000,
       });
 
@@ -423,7 +603,7 @@ test.each(['ios', 'android'] as const)(
       const secondPlayer = playerAt(1);
       expect(firstPlayer.releaseCalls).toBe(0);
       secondPlayer.emit(makeStatus({ isLoaded: true }));
-      await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'playing' }), {
+      await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
         timeout: 1000,
       });
       await flushMicrotasks();
@@ -442,7 +622,7 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
-test('pauses and plays the second file from the app after a track change on iOS', async () => {
+test('pauses and plays the second file from the app after a chapter change on iOS', async () => {
   setPlatform('ios');
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
   try {
@@ -456,27 +636,27 @@ test('pauses and plays the second file from the app after a track change on iOS'
         playing: false,
       }),
     );
-    await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'starting' }), {
+    await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
       timeout: 1000,
     });
     const secondPlayer = playerAt(1);
     secondPlayer.emit(makeStatus({ isLoaded: true }));
-    await waitFor(actor, (snapshot) => snapshot.matches({ openTrack: 'playing' }), {
+    await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
       timeout: 1000,
     });
     await flushMicrotasks();
-    expect(actor.getSnapshot().context.trackIndex).toBe(1);
+    expect(actor.getSnapshot().context.chapterIndex).toBe(1);
     expect(secondPlayer.playCalls).toBe(1);
 
     actor.send({ type: 'pause' });
-    expect(actor.getSnapshot().matches({ openTrack: 'paused' })).toBe(true);
+    expect(actor.getSnapshot().matches({ openChapter: 'paused' })).toBe(true);
     expect(secondPlayer.pauseCalls).toBe(1);
     expect(firstPlayer.pauseCalls).toBe(1);
     expect(firstPlayer.playCalls).toBe(1);
 
     actor.send({ type: 'play' });
     await flushMicrotasks();
-    expect(actor.getSnapshot().matches({ openTrack: 'playing' })).toBe(true);
+    expect(actor.getSnapshot().matches({ openChapter: 'playing' })).toBe(true);
     expect(secondPlayer.playCalls).toBe(2);
     expect(firstPlayer.playCalls).toBe(1);
     actor.stop();
@@ -487,11 +667,88 @@ test('pauses and plays the second file from the app after a track change on iOS'
 
 test('shows fileMissing when a stored audio file is missing from disk', async () => {
   storeBook(['001.mp3']);
-  const actor = createActor(machine, { input: { bookId } }).start();
+  const actor = createActor(machine, { input: { bookId, chapterIndex: 0 } }).start();
 
   await waitFor(actor, (snapshot) => snapshot.matches('fileMissing'), {
     timeout: 1000,
   });
   expect(audioMock.state.players).toEqual([]);
+  actor.stop();
+});
+
+test('imports a tagged MP3 folder and plays from the second chapter through the third', async () => {
+  fsMock.addFile('file:///picked/01 - First.mp3', mp3WithAlbum('The Album'));
+  fsMock.addFile('file:///picked/02 - Second.mp3', 'second audio');
+  fsMock.addFile('file:///picked/03 - Third.mp3', 'third audio');
+
+  const importActor = createActor(importFolder, {
+    input: {
+      audioFiles: [
+        { name: '01 - First.mp3', uri: 'file:///picked/01 - First.mp3' },
+        { name: '02 - Second.mp3', uri: 'file:///picked/02 - Second.mp3' },
+        { name: '03 - Third.mp3', uri: 'file:///picked/03 - Third.mp3' },
+      ],
+      title: 'Picked Folder',
+    },
+  });
+  const importResult = toPromise(importActor);
+  importActor.start();
+  const imported = await importResult;
+
+  expect(imported.title).toBe('The Album');
+  expect(imported.chapters.map(({ name }) => name)).toEqual([
+    '01 - First',
+    '02 - Second',
+    '03 - Third',
+  ]);
+  expect(imported.chapters.map(({ uri }) => uri)).toEqual([
+    `file:///documents/books/${imported.id}/001.mp3`,
+    `file:///documents/books/${imported.id}/002.mp3`,
+    `file:///documents/books/${imported.id}/003.mp3`,
+  ]);
+
+  const actor = createActor(machine, {
+    input: { bookId: imported.id, chapterIndex: 1 },
+  }).start();
+
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
+    timeout: 1000,
+  });
+  expect(audioMock.state.players).toHaveLength(1);
+  const secondPlayer = playerAt(0);
+  expect(secondPlayer.source).toBe(imported.chapters[1].uri);
+  expect(imported.chapters[1].uri.endsWith('/002.mp3')).toBe(true);
+
+  secondPlayer.emit(makeStatus({ isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
+    timeout: 1000,
+  });
+  await flushMicrotasks();
+  expect(secondPlayer.playCalls).toBe(1);
+  secondPlayer.emit(makeStatus({ isLoaded: true, playing: true }));
+  secondPlayer.emit(
+    makeStatus({
+      currentTime: 100,
+      didJustFinish: true,
+      duration: 100,
+      isLoaded: true,
+      playing: false,
+    }),
+  );
+
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'starting' }), {
+    timeout: 1000,
+  });
+  expect(audioMock.state.players).toHaveLength(2);
+  const thirdPlayer = playerAt(1);
+  expect(thirdPlayer.source).toBe(imported.chapters[2].uri);
+  expect(imported.chapters[2].uri.endsWith('/003.mp3')).toBe(true);
+
+  thirdPlayer.emit(makeStatus({ isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: 'playing' }), {
+    timeout: 1000,
+  });
+  await flushMicrotasks();
+  expect(thirdPlayer.playCalls).toBe(1);
   actor.stop();
 });

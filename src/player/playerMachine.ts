@@ -19,7 +19,7 @@ const audio = createCallbackLogic<AudioCommand, AudioInput>({
 export const playerMachine = setup({
   actors: { audio, loadBook },
   schemas: {
-    context: types<{ book: Book | null; bookId: string; trackIndex: number }>(),
+    context: types<{ book: Book | null; bookId: string; chapterIndex: number }>(),
     events: {
       'audio.failed': types<NoPayload>(),
       'audio.fileMissing': types<NoPayload>(),
@@ -32,17 +32,17 @@ export const playerMachine = setup({
       play: types<NoPayload>(),
       retry: types<NoPayload>(),
     },
-    input: types<{ bookId: string }>(),
+    input: types<{ bookId: string; chapterIndex: number }>(),
   },
   states: {
     fileMissing: {
-      schemas: { context: types<{ book: Book; trackIndex: number }>() },
+      schemas: { context: types<{ book: Book; chapterIndex: number }>() },
     },
     finished: {
-      schemas: { context: types<{ book: Book; trackIndex: number }>() },
+      schemas: { context: types<{ book: Book; chapterIndex: number }>() },
     },
-    openTrack: {
-      schemas: { context: types<{ book: Book; trackIndex: number }>() },
+    openChapter: {
+      schemas: { context: types<{ book: Book; chapterIndex: number }>() },
       states: {
         interrupted: {},
         opening: {},
@@ -52,11 +52,15 @@ export const playerMachine = setup({
       },
     },
     playbackFailed: {
-      schemas: { context: types<{ book: Book; trackIndex: number }>() },
+      schemas: { context: types<{ book: Book; chapterIndex: number }>() },
     },
   },
 }).createMachine({
-  context: ({ input }) => ({ book: null, bookId: input.bookId, trackIndex: 0 }),
+  context: ({ input }) => ({
+    book: null,
+    bookId: input.bookId,
+    chapterIndex: input.chapterIndex,
+  }),
   initial: 'loadingBook',
   states: {
     bookFailed: {
@@ -64,36 +68,44 @@ export const playerMachine = setup({
     },
     bookMissing: {},
     fileMissing: {
-      on: { retry: { target: 'openTrack.opening' } },
+      on: { retry: { target: 'openChapter.opening' } },
     },
     finished: {
       on: {
-        play: { context: { trackIndex: 0 }, target: 'openTrack.starting' },
+        play: { context: { chapterIndex: 0 }, target: 'openChapter.starting' },
       },
     },
     loadingBook: {
       invoke: {
         id: 'loadBook',
         input: ({ context }) => ({ bookId: context.bookId }),
-        onDone: ({ event }) =>
-          event.output === null
-            ? { target: 'bookMissing' }
-            : {
-                context: { book: event.output, trackIndex: 0 },
-                target: 'openTrack',
-              },
+        onDone: ({ context, event }) => {
+          const book = event.output;
+          if (
+            book === null ||
+            !Number.isInteger(context.chapterIndex) ||
+            context.chapterIndex < 0 ||
+            context.chapterIndex >= book.chapters.length
+          ) {
+            return { target: 'bookMissing' };
+          }
+          return {
+            context: { book },
+            target: 'openChapter.starting',
+          };
+        },
         onError: { target: 'bookFailed' },
         src: 'loadBook',
       },
     },
-    openTrack: {
+    openChapter: {
       initial: 'opening',
       invoke: {
         id: 'audio',
         input: ({ context }) => ({
-          isLastTrack: context.trackIndex === context.book.tracks.length - 1,
+          isLastTrack: context.chapterIndex === context.book.chapters.length - 1,
           title: context.book.title,
-          uri: context.book.tracks[context.trackIndex].uri,
+          uri: context.book.chapters[context.chapterIndex].uri,
         }),
         src: 'audio',
       },
@@ -102,18 +114,18 @@ export const playerMachine = setup({
         'audio.fileMissing': { target: 'fileMissing' },
         'audio.finished': ({ context, self }) => {
           const current = self.getSnapshot();
-          const paused = current.matches({ openTrack: 'paused' });
+          const paused = current.matches({ openChapter: 'paused' });
           if (
             !paused &&
-            !current.matches({ openTrack: 'playing' }) &&
-            !current.matches({ openTrack: 'interrupted' })
+            !current.matches({ openChapter: 'playing' }) &&
+            !current.matches({ openChapter: 'interrupted' })
           ) {
             return;
           }
-          const nextIndex = context.trackIndex + 1;
-          if (nextIndex < context.book.tracks.length) {
+          const nextIndex = context.chapterIndex + 1;
+          if (nextIndex < context.book.chapters.length) {
             return {
-              context: { trackIndex: nextIndex },
+              context: { chapterIndex: nextIndex },
               reenter: true,
               target: paused ? '.opening' : '.starting',
             };
@@ -170,7 +182,7 @@ export const playerMachine = setup({
       },
     },
     playbackFailed: {
-      on: { retry: { target: 'openTrack.opening' } },
+      on: { retry: { target: 'openChapter.opening' } },
     },
   },
 });

@@ -68,23 +68,23 @@ test('keeps dots in titles that are not audio extensions', () => {
 
 test('handles leading zeros and very long numbers', () => {
   const files = [
-    { name: 'track 9007199254740993.mp3' },
-    { name: 'track 9007199254740992.mp3' },
-    { name: 'track 0010.mp3' },
-    { name: 'track 02.mp3' },
-    { name: 'track 000.mp3' },
-    { name: `track ${'9'.repeat(100)}.mp3` },
-    { name: `track ${'1'.repeat(99)}.mp3` },
+    { name: 'chapter 9007199254740993.mp3' },
+    { name: 'chapter 9007199254740992.mp3' },
+    { name: 'chapter 0010.mp3' },
+    { name: 'chapter 02.mp3' },
+    { name: 'chapter 000.mp3' },
+    { name: `chapter ${'9'.repeat(100)}.mp3` },
+    { name: `chapter ${'1'.repeat(99)}.mp3` },
   ];
 
   expect(sortInListeningOrder(files).map(({ name }) => name)).toEqual([
-    'track 000.mp3',
-    'track 02.mp3',
-    'track 0010.mp3',
-    'track 9007199254740992.mp3',
-    'track 9007199254740993.mp3',
-    `track ${'1'.repeat(99)}.mp3`,
-    `track ${'9'.repeat(100)}.mp3`,
+    'chapter 000.mp3',
+    'chapter 02.mp3',
+    'chapter 0010.mp3',
+    'chapter 9007199254740992.mp3',
+    'chapter 9007199254740993.mp3',
+    `chapter ${'1'.repeat(99)}.mp3`,
+    `chapter ${'9'.repeat(100)}.mp3`,
   ]);
 });
 

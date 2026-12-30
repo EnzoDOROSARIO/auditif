@@ -1,10 +1,10 @@
 import { useActor } from '@xstate/react';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Book } from '../books/Book.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
 import { FolderPlusIcon } from '../ui/FolderPlusIcon.tsx';
+import { RowList } from '../ui/RowList.tsx';
 import { libraryMachine } from './libraryMachine.ts';
 
 type LibraryScreenProps = {
@@ -26,32 +26,6 @@ function StatusMessage({ children, isError = false }: StatusMessageProps) {
     >
       {children}
     </Text>
-  );
-}
-
-type BookListProps = {
-  readonly books: ReadonlyArray<Book>;
-  readonly onOpenBook: (bookId: string) => void;
-};
-
-function BookList({ books, onOpenBook }: BookListProps) {
-  return (
-    <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
-      {books.map((book, index) => (
-        <Pressable
-          accessibilityRole="button"
-          className={
-            index < books.length - 1
-              ? 'min-h-14 justify-center border-b border-border px-6 py-4 active:bg-muted'
-              : 'min-h-14 justify-center px-6 py-4 active:bg-muted'
-          }
-          key={book.id}
-          onPress={() => onOpenBook(book.id)}
-        >
-          <Text className="text-lg text-foreground">{book.title}</Text>
-        </Pressable>
-      ))}
-    </ScrollView>
   );
 }
 
@@ -80,7 +54,13 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
 
         <View className="flex-1 pt-10">
           {books.length > 0 ? (
-            <BookList books={books} onOpenBook={onOpenBook} />
+            <RowList
+              rows={books.map((book) => ({
+                key: book.id,
+                label: book.title,
+                onPress: () => onOpenBook(book.id),
+              }))}
+            />
           ) : snapshot.matches('loadFailed') ? (
             <View className="flex-1 justify-center px-6 pb-16">
               <Text

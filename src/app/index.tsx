@@ -7,12 +7,18 @@ import { pickFolder } from '../platform/folderPicker.ts';
 const machine = libraryMachine.provide({
   actors: { importFolder, loadBooks, pickFolder },
 });
+const singular = () => 'chapterList';
 
 export default function Index() {
   return (
     <LibraryScreen
       machine={machine}
-      onOpenBook={(bookId) => router.push({ params: { bookId }, pathname: '/book/[bookId]' })}
+      onOpenBook={(bookId) =>
+        router.push(
+          { params: { bookId }, pathname: '/book/[bookId]' },
+          { dangerouslySingular: singular },
+        )
+      }
     />
   );
 }

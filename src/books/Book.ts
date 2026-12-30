@@ -1,10 +1,9 @@
 export type NonEmptyArray<T> = readonly [T, ...ReadonlyArray<T>];
 
-export type Track = { readonly fileName: string; readonly uri: string };
+export type Chapter = { readonly name: string; readonly uri: string };
 
-/** An audiobook with its tracks in listening order. */
 export type Book = {
+  readonly chapters: NonEmptyArray<Chapter>;
   readonly id: string;
   readonly title: string;
-  readonly tracks: NonEmptyArray<Track>;
 };

@@ -27,7 +27,7 @@ function compareTextParts(left: string, right: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function stripAudioExtension(name: string): string {
+export function stripAudioExtension(name: string): string {
   const dot = name.lastIndexOf('.');
   if (dot > 0 && audioExtensions.has(name.slice(dot + 1).toLowerCase())) {
     return name.slice(0, dot);
