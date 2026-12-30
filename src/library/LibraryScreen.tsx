@@ -11,6 +11,7 @@ import { libraryMachine } from './libraryMachine.ts';
 type LibraryScreenProps = {
   readonly machine: typeof libraryMachine;
   readonly onOpenBook: (bookId: string) => void;
+  readonly resumeBar: ReactNode;
 };
 
 type StatusMessageProps = {
@@ -30,7 +31,7 @@ function StatusMessage({ children, isError = false }: StatusMessageProps) {
   );
 }
 
-export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
+export function LibraryScreen({ machine, onOpenBook, resumeBar }: LibraryScreenProps) {
   const [snapshot, send] = useActor(machine);
   const insets = useSafeAreaInsets();
   const books = snapshot.context.books;
@@ -143,6 +144,7 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
           ) : null}
         </View>
       </View>
+      {resumeBar ? <View className="pb-4">{resumeBar}</View> : null}
     </View>
   );
 }

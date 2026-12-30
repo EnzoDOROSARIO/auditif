@@ -7,12 +7,19 @@ type Row = {
 };
 
 type RowListProps = {
+  readonly contentPaddingBottom?: number;
   readonly rows: ReadonlyArray<Row>;
 };
 
-export function RowList({ rows }: RowListProps) {
+export function RowList({ contentPaddingBottom = 0, rows }: RowListProps) {
   return (
-    <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
+    <ScrollView
+      className="flex-1"
+      contentContainerStyle={
+        contentPaddingBottom > 0 ? { paddingBottom: contentPaddingBottom } : undefined
+      }
+      showsVerticalScrollIndicator={false}
+    >
       {rows.map((row, index) => (
         <Pressable
           accessibilityRole="button"

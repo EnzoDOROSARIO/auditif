@@ -242,6 +242,94 @@
         }
       ],
       "types": []
+    },
+    "L7vLNugs16Y3sGKDAtOQeg==": {
+      "description": "Accessibility label for the play button on the resume bar",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Lecture",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "9sQOz8Az/vKX/qkw8mcJWQ==": {
+      "description": "Accessibility label for the pause button on the resume bar",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Pause",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "XTLIPRHfbI7CAwXVDe+XHg==": {
+      "description": "Accessibility label for the resume bar that opens the player screen",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Ouvrir le lecteur",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "NEht4W60RDDaNrtvMUGJ6A==": {
+      "description": "Accessibility label for the button that closes the player on the resume bar",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Fermer le lecteur",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "tZ+vXfB7qN83tjGddYPgiw==": {
+      "description": "Time left in the chapter, less than one minute",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Il reste moins d’une minute",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "T5CXfaIpxm/kHVTutCknvg==": {
+      "description": "Time left in the chapter, in minutes",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Il reste {minutes} min",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "Y2W5skm/Fk8VtqbAw/SPsQ==": {
+      "description": "Time left in the chapter, in whole hours",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Il reste {hours} h",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "fR3G/jugde4q0mKUCWH4LA==": {
+      "description": "Time left in the chapter, in hours and minutes",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Il reste {hours} h {minutes} min",
+          "variations": {}
+        }
+      ],
+      "types": []
     }
   }
 }

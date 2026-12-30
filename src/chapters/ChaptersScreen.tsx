@@ -3,6 +3,7 @@ import { fbs } from 'fbtee';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Book } from '../books/Book.ts';
 import { AlertMessage } from '../ui/AlertMessage.tsx';
 import { BackButton } from '../ui/BackButton.tsx';
 import { FilledButton } from '../ui/FilledButton.tsx';
@@ -13,10 +14,17 @@ type ChaptersScreenProps = {
   readonly bookId: string;
   readonly machine: ChaptersMachine;
   readonly onBack: () => void;
-  readonly onOpenChapter: (chapterIndex: number) => void;
+  readonly onOpenChapter: (book: Book, chapterIndex: number) => void;
+  readonly resumeBar: ReactNode;
 };
 
-export function ChaptersScreen({ bookId, machine, onBack, onOpenChapter }: ChaptersScreenProps) {
+export function ChaptersScreen({
+  bookId,
+  machine,
+  onBack,
+  onOpenChapter,
+  resumeBar,
+}: ChaptersScreenProps) {
   const [snapshot, send] = useActor(machine, { input: { bookId } });
   const insets = useSafeAreaInsets();
 
@@ -59,10 +67,11 @@ export function ChaptersScreen({ bookId, machine, onBack, onOpenChapter }: Chapt
         </View>
         <View className="flex-1 pt-8 pb-6">
           <RowList
+            contentPaddingBottom={resumeBar ? 104 : 0}
             rows={book.chapters.map((chapter, index) => ({
               key: String(index),
               label: chapter.name,
-              onPress: () => onOpenChapter(index),
+              onPress: () => onOpenChapter(book, index),
             }))}
           />
         </View>
@@ -91,6 +100,15 @@ export function ChaptersScreen({ bookId, machine, onBack, onOpenChapter }: Chapt
         content
       ) : content ? (
         <View className="flex-1 items-center justify-center gap-6 px-6 pb-16">{content}</View>
+      ) : null}
+      {resumeBar ? (
+        <View
+          className="absolute pb-2"
+          pointerEvents="box-none"
+          style={{ bottom: insets.bottom, left: insets.left, right: insets.right }}
+        >
+          {resumeBar}
+        </View>
       ) : null}
     </View>
   );

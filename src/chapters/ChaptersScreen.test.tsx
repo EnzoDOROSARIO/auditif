@@ -1,4 +1,6 @@
 import { fireEvent, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { Text } from 'react-native';
 import { expect, test } from 'vite-plus/test';
 import { createAsyncLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
@@ -48,15 +50,17 @@ type RenderChaptersOptions = {
   readonly bookId?: string;
   readonly loadBook?: (bookId: string) => Promise<Book | null>;
   readonly onBack?: () => void;
+  readonly resumeBar?: ReactNode;
 };
 
 function renderChapters({
   bookId = book.id,
   loadBook = async () => book,
   onBack = () => {},
+  resumeBar = null,
 }: RenderChaptersOptions = {}) {
   const calls: Array<string> = [];
-  const openedChapters: Array<number> = [];
+  const openedChapters: Array<{ readonly book: Book; readonly chapterIndex: number }> = [];
   const logic = createAsyncLogic<Book | null, { bookId: string }>({
     run: ({ input }) => {
       calls.push(input.bookId);
@@ -69,9 +73,10 @@ function renderChapters({
       bookId={bookId}
       machine={machine}
       onBack={onBack}
-      onOpenChapter={(chapterIndex) => {
-        openedChapters.push(chapterIndex);
+      onOpenChapter={(loadedBook, chapterIndex) => {
+        openedChapters.push({ book: loadedBook, chapterIndex });
       }}
+      resumeBar={resumeBar}
     />,
   );
 
@@ -90,12 +95,12 @@ test('shows the book title and the chapters in their exact order and names', asy
   expect(rowLabels).toEqual(book.chapters.map((chapter) => chapter.name));
 });
 
-test('tapping the third chapter opens position two', async () => {
+test('tapping the third chapter opens position two with the loaded book', async () => {
   const screen = renderChapters();
 
   await screen.findByText(book.title);
   screen.press('button', 'The Harbor');
-  expect(screen.openedChapters).toEqual([2]);
+  expect(screen.openedChapters).toEqual([{ book, chapterIndex: 2 }]);
 });
 
 test('shows both chapters with the same name and each opens its own position', async () => {
@@ -109,7 +114,10 @@ test('shows both chapters with the same name and each opens its own position', a
   fireEvent.click(repeatedRows[0]);
   fireEvent.click(repeatedRows[1]);
 
-  expect(screen.openedChapters).toEqual([0, 2]);
+  expect(screen.openedChapters).toEqual([
+    { book: duplicateNamesBook, chapterIndex: 0 },
+    { book: duplicateNamesBook, chapterIndex: 2 },
+  ]);
 });
 
 test('shows one row for a book with one chapter', async () => {
@@ -122,7 +130,7 @@ test('shows one row for a book with one chapter', async () => {
   );
 
   screen.press('button', 'Only Chapter');
-  expect(screen.openedChapters).toEqual([0]);
+  expect(screen.openedChapters).toEqual([{ book: singleChapterBook, chapterIndex: 0 }]);
 });
 
 test('shows nothing but the back button while the book loads', async () => {
@@ -224,3 +232,55 @@ test('loads the requested book id', async () => {
   await screen.findByText(book.title);
   expect(screen.calls).toEqual(['requested-book-id']);
 });
+
+test('shows the resume bar over the chapter list', async () => {
+  const screen = renderChapters({
+    resumeBar: <Text>Resume the storm</Text>,
+  });
+
+  await screen.findByText(book.title);
+  expect(screen.getByRoleAndName('button', 'The Opening')).toBeTruthy();
+  expect(screen.getByText('Resume the storm')).toBeTruthy();
+});
+
+test('shows the resume bar when the book is missing or fails to load', async () => {
+  const missing = renderChapters({
+    loadBook: async () => null,
+    resumeBar: <Text>Resume the storm</Text>,
+  });
+  await missing.findByText('This book is no longer in the app.');
+  expect(missing.getByText('Resume the storm')).toBeTruthy();
+  missing.unmount();
+
+  const failed = renderChapters({
+    loadBook: async () => {
+      throw new Error('disk unavailable');
+    },
+    resumeBar: <Text>Resume the storm</Text>,
+  });
+  await failed.findByText('This book could not be opened.');
+  expect(failed.getByText('Resume the storm')).toBeTruthy();
+});
+
+test('adds scroll space below the chapter list only when a resume bar is shown', async () => {
+  const withoutBar = renderChapters();
+  await withoutBar.findByText(book.title);
+  const withoutPadding = findContentPadding(withoutBar.container);
+  withoutBar.unmount();
+
+  const withBar = renderChapters({ resumeBar: <Text>Resume the storm</Text> });
+  await withBar.findByText(book.title);
+
+  expect(withoutPadding).toBeNull();
+  expect(findContentPadding(withBar.container)).not.toBeNull();
+});
+
+function findContentPadding(container: HTMLElement): string | null {
+  for (const element of container.querySelectorAll<HTMLElement>('[style]')) {
+    const padding = element.style.paddingBottom;
+    if (padding !== '' && padding !== '0px') {
+      return padding;
+    }
+  }
+  return null;
+}

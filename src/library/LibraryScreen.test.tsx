@@ -1,4 +1,6 @@
 import { waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { Text } from 'react-native';
 import { expect, test } from 'vite-plus/test';
 import { createAsyncLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
@@ -45,7 +47,7 @@ type ScreenActors = {
   readonly pickFolder: () => Promise<FolderPickResult>;
 };
 
-function renderLibrary(actors: Partial<ScreenActors> = {}) {
+function renderLibrary(actors: Partial<ScreenActors> = {}, resumeBar: ReactNode = null) {
   const openedBookIds: Array<string> = [];
   const machine = libraryMachine.provide({
     actors: {
@@ -73,6 +75,7 @@ function renderLibrary(actors: Partial<ScreenActors> = {}) {
       onOpenBook={(bookId) => {
         openedBookIds.push(bookId);
       }}
+      resumeBar={resumeBar}
     />,
   );
 
@@ -330,4 +333,27 @@ test('shows the folder title as a busy status during import and offers no second
   });
   expect(screen.queryByText('Importing The Hobbit')).toBeNull();
   expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+});
+
+test('shows the resume bar below the list and the import button in the normal flow', async () => {
+  const screen = renderLibrary(
+    { loadBooks: async () => [makeBook('one', 'First book')] },
+    <Text>Resume the storm</Text>,
+  );
+
+  await screen.findByText('First book');
+  const importButton = screen.getByRoleAndName('button', 'Import a folder');
+  const bar = screen.getByText('Resume the storm');
+
+  expect(screen.getByRoleAndName('button', 'First book')).toBeTruthy();
+  expect(importButton.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('adds nothing extra when there is no resume bar', async () => {
+  const screen = renderLibrary({ loadBooks: async () => [makeBook('one', 'First book')] });
+
+  await screen.findByText('First book');
+
+  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+  expect(screen.queryByText('Resume the storm')).toBeNull();
 });
