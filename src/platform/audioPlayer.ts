@@ -10,7 +10,7 @@ import { Platform } from 'react-native';
 import { createCallbackLogic } from 'xstate';
 import type { AudioCommand, AudioInput } from '../player/audioProtocol.ts';
 
-// Native status updates keep arriving in background, where JS timers are paused.
+// Native status updates keep arriving in background, where Android pauses JS timers.
 const handoverSeconds = 5;
 
 let audioModePromise: Promise<void> | undefined;
