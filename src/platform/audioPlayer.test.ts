@@ -239,7 +239,7 @@ test('sends only audio.fileMissing when the file does not exist', async () => {
   actor.stop();
 });
 
-test('sends loaded, started, stopped and finished once each', async () => {
+test('sends loaded, started, stopped and finished for status changes', async () => {
   fsMock.state.existing.add('file:///book/001.mp3');
   const audioLogic = await loadAudio();
   const actor = createHarness(audioLogic, 'file:///book/001.mp3');
@@ -293,16 +293,6 @@ test('sends loaded, started, stopped and finished once each', async () => {
   await waitFor(actor, (snapshot) => snapshot.context.events.length === 4, {
     timeout: 1000,
   });
-  player.emit(
-    makeStatus({
-      currentTime: 100,
-      didJustFinish: true,
-      duration: 100,
-      isLoaded: true,
-      playing: false,
-    }),
-  );
-  await settle();
   expect(actor.getSnapshot().context.events).toEqual([
     { type: 'audio.loaded' },
     { type: 'audio.started' },
@@ -312,7 +302,7 @@ test('sends loaded, started, stopped and finished once each', async () => {
   actor.stop();
 });
 
-test('sends audio.failed once when the player reports an error', async () => {
+test('sends audio.failed when the player reports an error', async () => {
   fsMock.state.existing.add('file:///book/001.mp3');
   const audioLogic = await loadAudio();
   const actor = createHarness(audioLogic, 'file:///book/001.mp3');
@@ -323,14 +313,12 @@ test('sends audio.failed once when the player reports an error', async () => {
   await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
     timeout: 1000,
   });
-  player.emit(makeStatus({ error: 'Unable to decode' }));
-  await settle();
 
   expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.failed' }]);
   actor.stop();
 });
 
-test('does not send audio.stopped near the end of the file', async () => {
+test('sends audio.stopped near the end when playback stops without finishing', async () => {
   fsMock.state.existing.add('file:///book/001.mp3');
   const audioLogic = await loadAudio();
   const actor = createHarness(audioLogic, 'file:///book/001.mp3');
@@ -342,9 +330,28 @@ test('does not send audio.stopped near the end of the file', async () => {
     timeout: 1000,
   });
   player.emit(makeStatus({ currentTime: 99.6, duration: 100, playing: false }));
-  await settle();
-  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.started' }]);
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
+    timeout: 1000,
+  });
 
+  expect(actor.getSnapshot().context.events).toEqual([
+    { type: 'audio.started' },
+    { type: 'audio.stopped' },
+  ]);
+  actor.stop();
+});
+
+test('sends audio.finished without audio.stopped when the file finishes', async () => {
+  fsMock.state.existing.add('file:///book/001.mp3');
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ playing: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
   player.emit(
     makeStatus({
       currentTime: 100,
@@ -356,32 +363,10 @@ test('does not send audio.stopped near the end of the file', async () => {
   await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
     timeout: 1000,
   });
+
   expect(actor.getSnapshot().context.events).toEqual([
     { type: 'audio.started' },
     { type: 'audio.finished' },
-  ]);
-  actor.stop();
-});
-
-test('sends audio.stopped when playback stops before the end of the file', async () => {
-  fsMock.state.existing.add('file:///book/001.mp3');
-  const audioLogic = await loadAudio();
-  const actor = createHarness(audioLogic, 'file:///book/001.mp3');
-  actor.start();
-  const player = lastPlayer();
-
-  player.emit(makeStatus({ playing: true }));
-  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
-    timeout: 1000,
-  });
-  player.emit(makeStatus({ currentTime: 99.4, duration: 100, playing: false }));
-  await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
-    timeout: 1000,
-  });
-
-  expect(actor.getSnapshot().context.events).toEqual([
-    { type: 'audio.started' },
-    { type: 'audio.stopped' },
   ]);
   actor.stop();
 });

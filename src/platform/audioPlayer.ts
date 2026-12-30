@@ -7,7 +7,7 @@ import {
 } from 'expo-audio';
 import { File } from 'expo-file-system';
 import { createCallbackLogic } from 'xstate';
-import type { AudioCommand, AudioEvent } from '../player/audioProtocol.ts';
+import type { AudioCommand } from '../player/audioProtocol.ts';
 
 let audioModePromise: Promise<void> | undefined;
 
@@ -17,130 +17,79 @@ function ensureAudioMode(): Promise<void> {
       interruptionMode: 'doNotMixPersistent',
       playsInSilentMode: true,
       shouldPlayInBackground: true,
-    }).catch(() => {
-      // The file still plays when the audio mode cannot be set.
-    });
+    }).catch(() => undefined);
   }
   return audioModePromise;
 }
 
 export const audio = createCallbackLogic<AudioCommand, { uri: string }>(
   ({ input, receive, sendBack }) => {
-    let stopped = false;
-    const send = (event: AudioEvent) => {
-      if (!stopped) {
-        sendBack(event);
-      }
-    };
-
     if (!new File(input.uri).exists) {
-      send({ type: 'audio.fileMissing' });
-      return () => {
-        stopped = true;
-      };
+      sendBack({ type: 'audio.fileMissing' });
+      return;
     }
 
     let player: AudioPlayer;
     try {
       player = createAudioPlayer(input.uri);
     } catch {
-      send({ type: 'audio.failed' });
-      return () => {
-        stopped = true;
-      };
+      sendBack({ type: 'audio.failed' });
+      return;
     }
 
     let loadedSent = false;
-    let failedSent = false;
-    let finishedSent = false;
     let wasPlaying = false;
 
     const handleStatus = (status: AudioStatus) => {
-      if (stopped || failedSent) {
-        return;
-      }
-
       if (status.error) {
-        failedSent = true;
-        send({ type: 'audio.failed' });
+        sendBack({ type: 'audio.failed' });
         return;
       }
 
       if (status.isLoaded && !loadedSent) {
         loadedSent = true;
-        send({ type: 'audio.loaded' });
+        sendBack({ type: 'audio.loaded' });
       }
 
       if (status.playing && !wasPlaying) {
         wasPlaying = true;
-        send({ type: 'audio.started' });
+        sendBack({ type: 'audio.started' });
       } else if (!status.playing && wasPlaying) {
         wasPlaying = false;
-        const atEnd = status.duration > 0 && status.duration - status.currentTime <= 0.5;
-        if (!atEnd) {
-          send({ type: 'audio.stopped' });
+        if (!status.didJustFinish) {
+          sendBack({ type: 'audio.stopped' });
         }
       }
 
-      if (status.didJustFinish && !finishedSent) {
-        finishedSent = true;
-        send({ type: 'audio.finished' });
+      if (status.didJustFinish) {
+        sendBack({ type: 'audio.finished' });
       }
     };
 
-    let subscription: EventSubscription | undefined;
-    try {
-      subscription = player.addListener('playbackStatusUpdate', handleStatus);
-    } catch {
-      player.remove();
-      send({ type: 'audio.failed' });
-      return () => {
-        stopped = true;
-      };
-    }
+    const subscription: EventSubscription = player.addListener(
+      'playbackStatusUpdate',
+      handleStatus,
+    );
 
     const modePromise = ensureAudioMode();
-    let modeReady = false;
-    void modePromise.then(() => {
-      modeReady = true;
-    });
-
-    let playPending = false;
+    let wantsToPlay = false;
     receive((command) => {
-      if (stopped) {
-        return;
-      }
-
       if (command.type === 'audio.play') {
-        if (modeReady) {
-          player.play();
-          return;
-        }
-        if (playPending) {
-          return;
-        }
-        playPending = true;
+        wantsToPlay = true;
         void modePromise.then(() => {
-          if (stopped || !playPending) {
-            return;
+          if (wantsToPlay) {
+            player.play();
           }
-          playPending = false;
-          player.play();
         });
       } else {
-        playPending = false;
+        wantsToPlay = false;
         player.pause();
       }
     });
 
     return () => {
-      if (stopped) {
-        return;
-      }
-      stopped = true;
-      playPending = false;
-      subscription?.remove();
-      subscription = undefined;
+      wantsToPlay = false;
+      subscription.remove();
       player.remove();
     };
   },

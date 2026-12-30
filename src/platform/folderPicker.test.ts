@@ -57,6 +57,9 @@ const fs = vi.hoisted(() => {
     }
 
     info(): DirectoryInfo {
+      if (this.uri.startsWith('content://com.android.externalstorage.documents/')) {
+        throw new Error('info must not be called for external storage');
+      }
       return {
         exists: true,
         files: this.displayNames ? [...this.displayNames] : undefined,
@@ -197,16 +200,12 @@ test('reads an Android device storage folder nested path', async () => {
   const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ABooks%2FDune';
   const base = `${treeUri}/document/primary%3ABooks%2FDune%2F`;
   fs.state.pick = () =>
-    fs.makeFolder(
-      treeUri,
-      [
-        new fs.FakeDirectory(`${base}covers`),
-        new fs.FakeFile(`${base}10.mp3`),
-        new fs.FakeFile(`${base}cover.jpg`),
-        new fs.FakeFile(`${base}02.mp3`),
-      ],
-      ['covers', '10.mp3', 'cover.jpg', '02.mp3'],
-    );
+    fs.makeFolder(treeUri, [
+      new fs.FakeDirectory(`${base}covers`),
+      new fs.FakeFile(`${base}10.mp3`),
+      new fs.FakeFile(`${base}cover.jpg`),
+      new fs.FakeFile(`${base}02.mp3`),
+    ]);
 
   await expect(pick()).resolves.toEqual({
     folder: {
@@ -223,12 +222,54 @@ test('reads an Android device storage folder nested path', async () => {
 test('reads an Android device storage folder at the top level', async () => {
   const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ADune';
   const base = `${treeUri}/document/primary%3ADune%2F`;
-  fs.state.pick = () => fs.makeFolder(treeUri, [new fs.FakeFile(`${base}01.mp3`)], ['01.mp3']);
+  fs.state.pick = () => fs.makeFolder(treeUri, [new fs.FakeFile(`${base}01.mp3`)]);
 
   await expect(pick()).resolves.toEqual({
     folder: {
       audioFiles: [{ name: '01.mp3', uri: `${base}01.mp3` }],
       title: 'Dune',
+    },
+    kind: 'audioFolder',
+  });
+});
+
+test('reads an SD card folder nested in device storage', async () => {
+  const treeUri = 'content://com.android.externalstorage.documents/tree/1234-5678%3ABooks%2FDune';
+  const base = `${treeUri}/document/1234-5678%3ABooks%2FDune%2F`;
+  fs.state.pick = () => fs.makeFolder(treeUri, [new fs.FakeFile(`${base}01.mp3`)]);
+
+  await expect(pick()).resolves.toEqual({
+    folder: {
+      audioFiles: [{ name: '01.mp3', uri: `${base}01.mp3` }],
+      title: 'Dune',
+    },
+    kind: 'audioFolder',
+  });
+});
+
+test('reads an SD card folder at the top level', async () => {
+  const treeUri = 'content://com.android.externalstorage.documents/tree/1234-5678%3ADune';
+  const base = `${treeUri}/document/1234-5678%3ADune%2F`;
+  fs.state.pick = () => fs.makeFolder(treeUri, [new fs.FakeFile(`${base}01.mp3`)]);
+
+  await expect(pick()).resolves.toEqual({
+    folder: {
+      audioFiles: [{ name: '01.mp3', uri: `${base}01.mp3` }],
+      title: 'Dune',
+    },
+    kind: 'audioFolder',
+  });
+});
+
+test('uses the neutral title for the top level of Android device storage', async () => {
+  const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3A';
+  const fileUri = 'content://com.android.externalstorage.documents/document/01.mp3';
+  fs.state.pick = () => fs.makeFolder(treeUri, [new fs.FakeFile(fileUri)]);
+
+  await expect(pick()).resolves.toEqual({
+    folder: {
+      audioFiles: [{ name: '01.mp3', uri: fileUri }],
+      title: 'Audiobook',
     },
     kind: 'audioFolder',
   });
@@ -265,16 +306,10 @@ test('uses display names and the neutral title for an opaque Android provider fo
 });
 
 test('ignores Android display names when their count does not match the listing', async () => {
-  const treeUri = 'content://com.android.externalstorage.documents/tree/primary%3ABooks%2FDune';
-  const fileUri = `${treeUri}/document/primary%3ABooks%2FDune%2F03.mp3`;
+  const treeUri = 'content://com.android.providers.downloads.documents/tree/msd%3A33';
+  const fileUri = 'content://com.android.providers.downloads.documents/document/msd%3A34';
   fs.state.pick = () =>
     fs.makeFolder(treeUri, [new fs.FakeFile(fileUri)], ['03.mp3', 'unexpected.mp3']);
 
-  await expect(pick()).resolves.toEqual({
-    folder: {
-      audioFiles: [{ name: '03.mp3', uri: fileUri }],
-      title: 'Dune',
-    },
-    kind: 'audioFolder',
-  });
+  await expect(pick()).resolves.toEqual({ kind: 'noAudio' });
 });

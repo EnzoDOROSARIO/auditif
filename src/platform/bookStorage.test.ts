@@ -19,6 +19,7 @@ const fs = vi.hoisted(() => {
     copyCalls: Array<{ destination: string; source: string }>;
     documentUri: string;
     nodes: Map<string, Node>;
+    undeletable: Set<string>;
     unreadable: Set<string>;
   };
 
@@ -28,6 +29,7 @@ const fs = vi.hoisted(() => {
     copyCalls: [],
     documentUri: 'file:///documents',
     nodes: new Map(),
+    undeletable: new Set(),
     unreadable: new Set(),
   };
 
@@ -188,6 +190,9 @@ const fs = vi.hoisted(() => {
 
     delete(): void {
       const key = normalize(this.uri);
+      if (state.undeletable.has(key)) {
+        throw new Error('Unable to delete directory');
+      }
       if (!isDirectory(key)) {
         throw new Error('Directory does not exist');
       }
@@ -231,6 +236,7 @@ const fs = vi.hoisted(() => {
     state.copyCalls = [];
     state.documentUri = 'file:///documents';
     state.nodes = new Map([[state.documentUri, { kind: 'directory' }]]);
+    state.undeletable = new Set();
     state.unreadable = new Set();
   };
 
@@ -436,14 +442,25 @@ test('deletes the book folder when stopped during a copy', async () => {
   expect(fs.directoriesInside('file:///documents/books')).toHaveLength(1);
 
   actor.stop();
+  gate.resolve();
   await vi.waitFor(() => {
     expect(fs.directoriesInside('file:///documents/books')).toEqual([]);
   });
-  gate.resolve();
-  await Promise.resolve();
-
-  expect(fs.directoriesInside('file:///documents/books')).toEqual([]);
   expect(actor.getSnapshot().status).toBe('stopped');
+});
+
+test('still loads other books when deleting an unfinished folder fails', async () => {
+  fs.addFile('file:///picked/01.mp3', 'one');
+  const imported = await importBook({
+    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    title: 'Dune',
+  });
+  fs.addDirectory('file:///documents/books/unfinished');
+  fs.addFile('file:///documents/books/unfinished/001.mp3', 'partial');
+  fs.state.undeletable.add('file:///documents/books/unfinished');
+
+  await expect(loadAll()).resolves.toEqual([imported]);
+  expect(fs.hasDirectory('file:///documents/books/unfinished')).toBe(true);
 });
 
 test('removes unfinished folders without book.json while loading', async () => {

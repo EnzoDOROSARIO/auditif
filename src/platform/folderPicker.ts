@@ -5,6 +5,7 @@ import { isAudioFileName, sortInListeningOrder } from '../books/listeningOrder.t
 import type { FolderPickResult, PickedAudioFile } from '../library/PickedFolder.ts';
 
 const cancelledErrorCodes = new Set(['ERR_FILE_PICKING_CANCELLED', 'ERR_PICKER_CANCELLED']);
+const externalStoragePrefix = 'content://com.android.externalstorage.documents/';
 
 function fallbackTitle(): string {
   return fbs('Audiobook', 'Title for a picked folder whose name cannot be read on the device');
@@ -17,41 +18,22 @@ function errorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-function androidFolderTitle(directory: Directory): string {
-  const match = /\/tree\/([^/?#]+)/.exec(directory.uri);
-  const encodedId = match?.[1];
-  if (!encodedId) {
-    return fallbackTitle();
-  }
-
-  let treeId: string;
-  try {
-    treeId = decodeURIComponent(encodedId);
-  } catch {
-    return fallbackTitle();
-  }
-
-  if (!treeId.startsWith('primary:')) {
-    return fallbackTitle();
-  }
-
-  const path = treeId.slice('primary:'.length);
-  const slash = path.lastIndexOf('/');
-  const name = slash === -1 ? path : path.slice(slash + 1);
-  return name || fallbackTitle();
-}
-
 function folderTitle(directory: Directory): string {
-  if (directory.uri.startsWith('content://')) {
-    return androidFolderTitle(directory);
+  if (!directory.uri.startsWith('content://')) {
+    return directory.name || fallbackTitle();
   }
-  return directory.name || fallbackTitle();
+  if (!directory.uri.startsWith(externalStoragePrefix)) {
+    return fallbackTitle();
+  }
+  const name = directory.name;
+  return name.slice(name.lastIndexOf(':') + 1) || fallbackTitle();
 }
 
 function readAudioFiles(directory: Directory): Array<PickedAudioFile> {
   const entries = directory.list();
-  const isAndroid = directory.uri.startsWith('content://');
-  const infoFiles = isAndroid ? directory.info().files : undefined;
+  const useDisplayNames =
+    directory.uri.startsWith('content://') && !directory.uri.startsWith(externalStoragePrefix);
+  const infoFiles = useDisplayNames ? directory.info().files : undefined;
   const displayNames = infoFiles?.length === entries.length ? infoFiles : undefined;
   const audioFiles: Array<PickedAudioFile> = [];
 

@@ -43,12 +43,6 @@ function isUnknownArray(value: unknown): value is ReadonlyArray<unknown> {
   return Array.isArray(value);
 }
 
-function isSafeFileName(name: string): boolean {
-  return (
-    name.length > 0 && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\\')
-  );
-}
-
 function parseManifest(text: string): Manifest | null {
   let value: unknown;
   try {
@@ -71,7 +65,7 @@ function parseManifest(text: string): Manifest | null {
 
   const names: Array<string> = [];
   for (const fileName of fileNames) {
-    if (typeof fileName !== 'string' || !isSafeFileName(fileName)) {
+    if (typeof fileName !== 'string') {
       return null;
     }
     names.push(fileName);
@@ -107,19 +101,13 @@ async function readManifest(file: File): Promise<Manifest | null> {
   }
 }
 
-function importCancelledError(): Error {
-  const error = new Error('Import cancelled');
-  error.name = 'AbortError';
-  return error;
-}
-
 function deleteDirectoryQuietly(directory: Directory): void {
   try {
     if (directory.exists) {
       directory.delete();
     }
   } catch {
-    // The import failure is the error worth reporting.
+    return;
   }
 }
 
@@ -130,31 +118,19 @@ export const importFolder = createAsyncLogic<Book, PickedAudioFolder>({
 
     const bookId = createBookId();
     const directory = getBookDirectory(bookId);
-    const removeDirectory = () => deleteDirectoryQuietly(directory);
-    signal.addEventListener('abort', removeDirectory, { once: true });
-
     try {
-      if (signal.aborted) {
-        throw importCancelledError();
-      }
       directory.create();
 
       const fileNames: Array<string> = [];
       for (const [index, audioFile] of input.audioFiles.entries()) {
-        if (signal.aborted) {
-          throw importCancelledError();
-        }
         const fileName = copiedFileName(index, audioFile.name);
         await new File(audioFile.uri).copy(new File(directory, fileName));
         if (signal.aborted) {
-          throw importCancelledError();
+          throw new Error('Import cancelled');
         }
         fileNames.push(fileName);
       }
 
-      if (signal.aborted) {
-        throw importCancelledError();
-      }
       const [first, ...rest] = fileNames;
       if (first === undefined) {
         throw new Error('A picked folder must contain an audio file');
@@ -163,14 +139,12 @@ export const importFolder = createAsyncLogic<Book, PickedAudioFolder>({
       const manifest: Manifest = { fileNames: [first, ...rest], title: input.title };
       await new File(directory, manifestName).write(JSON.stringify(manifest));
       if (signal.aborted) {
-        throw importCancelledError();
+        throw new Error('Import cancelled');
       }
       return buildBook(bookId, manifest);
     } catch (error) {
-      removeDirectory();
+      deleteDirectoryQuietly(directory);
       throw error;
-    } finally {
-      signal.removeEventListener('abort', removeDirectory);
     }
   },
 });
@@ -190,7 +164,7 @@ export const loadBooks = createAsyncLogic<ReadonlyArray<Book>, void>({
 
       const manifestFile = new File(entry, manifestName);
       if (!manifestFile.exists) {
-        entry.delete();
+        deleteDirectoryQuietly(entry);
         continue;
       }
 
