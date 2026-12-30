@@ -19,7 +19,9 @@ function ensureAudioMode(): Promise<void> {
       interruptionMode: 'doNotMixPersistent',
       playsInSilentMode: true,
       shouldPlayInBackground: true,
-    }).catch(() => undefined);
+    }).catch(() => {
+      audioModePromise = undefined;
+    });
   }
   return audioModePromise;
 }

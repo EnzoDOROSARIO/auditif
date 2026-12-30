@@ -468,6 +468,66 @@ test('still plays when setting the sound mode fails', async () => {
   actor.stop();
 });
 
+test('tries setting the sound mode again after a failure', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  audioMock.state.modeHandler = () => Promise.reject(new Error('Mode failed'));
+
+  const first = createHarness(audioLogic, uri);
+  first.start();
+  const firstPlayer = lastPlayer();
+  const firstChild = first.getSnapshot().children.audio;
+  if (!firstChild) {
+    throw new Error('Audio actor was not invoked');
+  }
+  firstChild.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(firstPlayer.playCalls).toBe(1);
+  });
+  expect(audioMock.state.modeCalls).toHaveLength(1);
+
+  const second = createHarness(audioLogic, uri);
+  second.start();
+  const secondPlayer = lastPlayer();
+  const secondChild = second.getSnapshot().children.audio;
+  if (!secondChild) {
+    throw new Error('Audio actor was not invoked');
+  }
+  secondChild.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(secondPlayer.playCalls).toBe(1);
+  });
+  expect(audioMock.state.modeCalls).toHaveLength(2);
+
+  first.stop();
+  second.stop();
+});
+
+test('does not start sound when paused while the sound setup is pending', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const modeGate = deferred();
+  audioMock.state.modeHandler = () => modeGate.promise;
+  const actor = createHarness(audioLogic, uri);
+  actor.start();
+  const player = lastPlayer();
+  const child = actor.getSnapshot().children.audio;
+  if (!child) {
+    throw new Error('Audio actor was not invoked');
+  }
+
+  child.send({ type: 'audio.play' });
+  child.send({ type: 'audio.pause' });
+  modeGate.resolve();
+  await settle();
+
+  expect(player.pauseCalls).toBe(1);
+  expect(player.playCalls).toBe(0);
+  actor.stop();
+});
+
 test('stopping the actor while playing pauses the player immediately', async () => {
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
