@@ -1,10 +1,11 @@
 import Slider from '@expo/ui/community/slider';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useActor } from '@xstate/react';
+import { useSelector } from '@xstate/react';
 import { fbs } from 'fbtee';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { ActorRefFrom } from 'xstate';
 import { AlertMessage } from '../ui/AlertMessage.tsx';
 import { BackButton } from '../ui/BackButton.tsx';
 import colors from '../ui/colors.ts';
@@ -13,10 +14,8 @@ import { formatPlaybackTime } from './formatPlaybackTime.ts';
 import type { PlayerMachine } from './playerMachine.ts';
 
 type PlayerScreenProps = {
-  readonly bookId: string;
-  readonly chapterIndex: number;
-  readonly machine: PlayerMachine;
   readonly onBack: () => void;
+  readonly player: ActorRefFrom<PlayerMachine>;
 };
 
 function PlayPauseButton({
@@ -72,9 +71,9 @@ function SkipButton({
   );
 }
 
-export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerScreenProps) {
+export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
   const insets = useSafeAreaInsets();
-  const [snapshot, send] = useActor(machine, { input: { bookId, chapterIndex } });
+  const snapshot = useSelector(player, (current) => current);
   const book = snapshot.context.book;
   const chapter = book?.chapters[snapshot.context.chapterIndex] ?? null;
   const isPause =
@@ -82,33 +81,13 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
     snapshot.matches({ openChapter: { playback: 'playing' } });
   const duration = snapshot.context.duration;
   const position = snapshot.context.position;
-  const seekDisabled = duration === null || snapshot.matches('finished');
+  const seekDisabled =
+    duration === null ||
+    snapshot.matches('finished') ||
+    snapshot.matches({ openChapter: { seekBar: 'waitingForAudio' } });
 
   let content: ReactNode = null;
-  if (snapshot.matches('bookMissing')) {
-    content = (
-      <AlertMessage>
-        <fbt desc="Message when the opened book is no longer in the library">
-          This book is no longer in the app.
-        </fbt>
-      </AlertMessage>
-    );
-  } else if (snapshot.matches('bookFailed')) {
-    content = (
-      <>
-        <AlertMessage>
-          <fbt desc="Error message when the book details cannot be loaded">
-            This book could not be opened.
-          </fbt>
-        </AlertMessage>
-        <FilledButton onPress={() => send({ type: 'retry' })}>
-          <Text className="text-base font-semibold text-background">
-            <fbt desc="Button to try loading or playing again">Try again</fbt>
-          </Text>
-        </FilledButton>
-      </>
-    );
-  } else if (snapshot.matches('fileMissing')) {
+  if (snapshot.matches('fileMissing')) {
     content = (
       <>
         <AlertMessage>
@@ -116,7 +95,7 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
             This audio file is missing.
           </fbt>
         </AlertMessage>
-        <FilledButton onPress={() => send({ type: 'retry' })}>
+        <FilledButton onPress={() => player.send({ type: 'retry' })}>
           <Text className="text-base font-semibold text-background">
             <fbt desc="Button to try loading or playing again">Try again</fbt>
           </Text>
@@ -131,14 +110,14 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
             This book could not be played.
           </fbt>
         </AlertMessage>
-        <FilledButton onPress={() => send({ type: 'retry' })}>
+        <FilledButton onPress={() => player.send({ type: 'retry' })}>
           <Text className="text-base font-semibold text-background">
             <fbt desc="Button to try loading or playing again">Try again</fbt>
           </Text>
         </FilledButton>
       </>
     );
-  } else if (!snapshot.matches('loadingBook')) {
+  } else if (snapshot.matches('openChapter') || snapshot.matches('finished')) {
     content = (
       <>
         <View className="w-full gap-2">
@@ -153,7 +132,7 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
               maximumValue={duration ?? 1}
               minimumTrackTintColor={colors.accent}
               minimumValue={0}
-              onValueChange={(value) => send({ position: value, type: 'seekBar.dragged' })}
+              onValueChange={(value) => player.send({ position: value, type: 'seekBar.dragged' })}
               style={{ width: '100%' }}
               thumbTintColor={colors.accent}
               value={position}
@@ -171,11 +150,11 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
               'Back 15 seconds',
               'Accessibility label for the button that jumps back 15 seconds on the player screen',
             )}
-            onPress={() => send({ seconds: -15, type: 'skipButton.pressed' })}
+            onPress={() => player.send({ seconds: -15, type: 'skipButton.pressed' })}
           />
           <PlayPauseButton
             isPause={isPause}
-            onPress={() => send({ type: isPause ? 'pause' : 'play' })}
+            onPress={() => player.send({ type: isPause ? 'pause' : 'play' })}
           />
           <SkipButton
             disabled={seekDisabled}
@@ -184,7 +163,7 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
               'Forward 15 seconds',
               'Accessibility label for the button that jumps forward 15 seconds on the player screen',
             )}
-            onPress={() => send({ seconds: 15, type: 'skipButton.pressed' })}
+            onPress={() => player.send({ seconds: 15, type: 'skipButton.pressed' })}
           />
         </View>
       </>
@@ -197,10 +176,7 @@ export function PlayerScreen({ bookId, chapterIndex, machine, onBack }: PlayerSc
       style={{ paddingBottom: insets.bottom, paddingTop: insets.top }}
     >
       <BackButton
-        label={fbs(
-          'Back to the chapters',
-          'Accessibility label for the back button on the player screen',
-        )}
+        label={fbs('Back', 'Accessibility label for the back button on the player screen')}
         onPress={onBack}
       />
       <View className="flex-1 px-6 pt-4 pb-10">

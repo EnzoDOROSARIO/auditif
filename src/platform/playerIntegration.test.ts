@@ -10,8 +10,10 @@ import type {
 import type { DirectoryCreateOptions, FileWriteOptions, RelocationOptions } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
-import { createActor, toPromise, waitFor } from 'xstate';
+import { createActor, createAsyncLogic, toPromise, waitFor } from 'xstate';
+import type { Book } from '../books/Book.ts';
 import { playerMachine } from '../player/playerMachine.ts';
+import type { RestoredPlayback } from '../player/savedPlayback.ts';
 import { audio } from './audioPlayer.ts';
 import { importFolder, loadBook } from './bookStorage.ts';
 
@@ -354,7 +356,10 @@ vi.mock('expo-file-system', () => fsMock.module);
 
 type FakePlayer = InstanceType<typeof audioMock.FakeAudioPlayer>;
 
-const machine = playerMachine.provide({ actors: { audio, loadBook } });
+const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
+  run: async () => null,
+});
+const machine = playerMachine.provide({ actors: { audio, restorePlayback } });
 const bookId = 'book0001';
 const bookDirectory = `file:///documents/books/${bookId}`;
 const firstUri = `${bookDirectory}/001.mp3`;
@@ -404,6 +409,24 @@ function storeBook(chapterFiles: ReadonlyArray<string>): void {
   );
 }
 
+async function startWithBook(book: Book, chapterIndex = 0) {
+  const actor = createActor(machine).start();
+  await waitFor(actor, (snapshot) => snapshot.matches('nothingPlaying'), { timeout: 1000 });
+  actor.send({ book, chapterIndex, type: 'chapter.opened' });
+  return actor;
+}
+
+async function startStoredBook(chapterIndex = 0) {
+  const loader = createActor(loadBook, { input: { bookId } });
+  const loaded = toPromise(loader);
+  loader.start();
+  const book = await loaded;
+  if (book === null) {
+    throw new Error('Expected the stored book');
+  }
+  return startWithBook(book, chapterIndex);
+}
+
 function setPlatform(os: 'android' | 'ios' | 'web'): void {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
 }
@@ -421,7 +444,7 @@ async function startFirstFile(): Promise<{
   fsMock.addFile(firstUri, 'one');
   fsMock.addFile(secondUri, 'two');
   storeBook(['001.mp3', '002.mp3']);
-  const actor = createActor(machine, { input: { bookId, chapterIndex: 0 } }).start();
+  const actor = await startStoredBook(0);
   await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }), {
     timeout: 1000,
   });
@@ -489,7 +512,7 @@ test('plays both stored files and finishes through the real player machine', asy
   fsMock.addFile(firstUri, 'one');
   fsMock.addFile(secondUri, 'two');
   storeBook(['001.mp3', '002.mp3']);
-  const actor = createActor(machine, { input: { bookId, chapterIndex: 0 } }).start();
+  const actor = await startStoredBook(0);
 
   await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }), {
     timeout: 1000,
@@ -685,7 +708,7 @@ test('pauses and plays the second file from the app after a chapter change on iO
 
 test('shows fileMissing when a stored audio file is missing from disk', async () => {
   storeBook(['001.mp3']);
-  const actor = createActor(machine, { input: { bookId, chapterIndex: 0 } }).start();
+  const actor = await startStoredBook(0);
 
   await waitFor(actor, (snapshot) => snapshot.matches('fileMissing'), {
     timeout: 1000,
@@ -725,9 +748,7 @@ test('imports a tagged MP3 folder and plays from the second chapter through the 
     `file:///documents/books/${imported.id}/003.mp3`,
   ]);
 
-  const actor = createActor(machine, {
-    input: { bookId: imported.id, chapterIndex: 1 },
-  }).start();
+  const actor = await startWithBook(imported, 1);
 
   await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }), {
     timeout: 1000,

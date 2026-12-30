@@ -1,11 +1,13 @@
 import { act, fireEvent } from '@testing-library/react';
 import { expect, test, vi } from 'vite-plus/test';
-import { createAsyncLogic, createCallbackLogic } from 'xstate';
+import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
+import type { AsyncActorLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { renderScreen } from '../tests/renderScreen.tsx';
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
 import { playerMachine } from './playerMachine.ts';
 import { PlayerScreen } from './PlayerScreen.tsx';
+import type { RestoredPlayback } from './savedPlayback.ts';
 
 const book: Book = {
   chapters: [
@@ -32,24 +34,6 @@ const threeChapterBook: Book = {
 const threeFirstUri = threeChapterBook.chapters[0].uri;
 const threeSecondUri = threeChapterBook.chapters[1].uri;
 const threeThirdUri = threeChapterBook.chapters[2].uri;
-
-type LoadResult = Book | null | Error;
-
-function createFakeLoadBook(attempts: ReadonlyArray<LoadResult>) {
-  const calls: Array<string> = [];
-  const logic = createAsyncLogic<Book | null, { bookId: string }>({
-    run: async ({ input }) => {
-      calls.push(input.bookId);
-      const result = attempts[calls.length - 1];
-      if (result instanceof Error) {
-        throw result;
-      }
-      return result ?? null;
-    },
-  });
-
-  return { calls, logic };
-}
 
 function createFakeAudio() {
   const lifecycle: Array<string> = [];
@@ -108,28 +92,53 @@ function sendAudio(audio: FakeAudio, event: AudioEvent) {
   });
 }
 
+const restoredPlayback: RestoredPlayback = {
+  book,
+  chapterIndex: 1,
+  duration: 250,
+  position: 75,
+};
+
+function createPlayerActor(
+  audio: FakeAudio,
+  restorePlayback: AsyncActorLogic<RestoredPlayback | null, void>,
+) {
+  const machine = playerMachine.provide({
+    actors: { audio: audio.logic, restorePlayback },
+  });
+  return createActor(machine).start();
+}
+
 function renderPlayer({
-  attempts = [book],
   audio = createFakeAudio(),
-  bookId = book.id,
+  bookToOpen = book,
   chapterIndex = 0,
   onBack = () => {},
 }: {
-  readonly attempts?: ReadonlyArray<LoadResult>;
   readonly audio?: FakeAudio;
-  readonly bookId?: string;
+  readonly bookToOpen?: Book;
   readonly chapterIndex?: number;
   readonly onBack?: () => void;
 } = {}) {
-  const loadBook = createFakeLoadBook(attempts);
-  const machine = playerMachine.provide({
-    actors: { audio: audio.logic, loadBook: loadBook.logic },
+  const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
+    run: async () => null,
   });
-  const screen = renderScreen(
-    <PlayerScreen bookId={bookId} chapterIndex={chapterIndex} machine={machine} onBack={onBack} />,
-  );
+  const actor = createPlayerActor(audio, restorePlayback);
+  actor.send({ book: bookToOpen, chapterIndex, type: 'chapter.opened' });
+  const screen = renderScreen(<PlayerScreen onBack={onBack} player={actor} />);
 
-  return { ...screen, audio, loadBook };
+  return { ...screen, actor, audio };
+}
+
+async function renderRestoredPlayer(restore: RestoredPlayback) {
+  const audio = createFakeAudio();
+  const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
+    run: async () => restore,
+  });
+  const actor = createPlayerActor(audio, restorePlayback);
+  await waitFor(actor, (snapshot) => snapshot.matches('openChapter'), { timeout: 1000 });
+  const screen = renderScreen(<PlayerScreen onBack={() => {}} player={actor} />);
+  return { ...screen, actor, audio };
 }
 
 test('shows the chapter name and book title and starts once the file loads', async () => {
@@ -138,7 +147,7 @@ test('shows the chapter name and book title and starts once the file loads', asy
   await screen.findByText(book.chapters[0].name);
   expect(screen.getByText(book.title)).toBeTruthy();
   expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
-  expect(screen.getByRoleAndName('button', 'Back to the chapters')).toBeTruthy();
+  expect(screen.getByRoleAndName('button', 'Back')).toBeTruthy();
   expect(screen.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(screen.audio.commands).toEqual([]);
 
@@ -336,40 +345,9 @@ test('playback failure shows a message and retry opens the same file again', asy
   expect(screen.audio.commands).toEqual([]);
 });
 
-test('unknown book shows that it is no longer in the app', async () => {
-  const screen = renderPlayer({ attempts: [null] });
-
-  await screen.findByText('This book is no longer in the app.');
-  expect(screen.getByRoleAndName('button', 'Back to the chapters')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-  expect(screen.audio.lifecycle).toEqual([]);
-});
-
-test('book load failure shows a message and retry loads the book again', async () => {
-  const screen = renderPlayer({ attempts: [new Error('disk unavailable'), book] });
-
-  await screen.findByText('This book could not be opened.');
-  expect(screen.getByRole('alert').textContent).toBe('This book could not be opened.');
-  expect(screen.getByRoleAndName('button', 'Try again')).toBeTruthy();
-  expect(screen.queryByText(book.chapters[0].name)).toBeNull();
-  expect(screen.loadBook.calls).toEqual([book.id]);
-
-  screen.press('button', 'Try again');
-  await screen.findByText(book.chapters[0].name);
-  expect(screen.getByText(book.title)).toBeTruthy();
-  expect(screen.queryByText('This book could not be opened.')).toBeNull();
-  expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
-  expect(screen.loadBook.calls).toEqual([book.id, book.id]);
-
-  sendAudio(screen.audio, { type: 'audio.loaded' });
-  expect(screen.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
-});
-
 test('opens chapter 2 of 3 without a tap, moves to chapter 3, and play after the end restarts the first chapter', async () => {
   const screen = renderPlayer({
-    attempts: [threeChapterBook],
-    bookId: threeChapterBook.id,
+    bookToOpen: threeChapterBook,
     chapterIndex: 1,
   });
 
@@ -422,20 +400,6 @@ test('opens chapter 2 of 3 without a tap, moves to chapter 3, and play after the
   ]);
 });
 
-test('a chapter position that does not exist shows bookMissing and opens no audio', async () => {
-  const screen = renderPlayer({
-    attempts: [threeChapterBook],
-    bookId: threeChapterBook.id,
-    chapterIndex: 3,
-  });
-
-  await screen.findByText('This book is no longer in the app.');
-  expect(screen.getByRoleAndName('button', 'Back to the chapters')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
-  expect(screen.audio.lifecycle).toEqual([]);
-  expect(screen.audio.activeCount()).toBe(0);
-});
-
 test('pause pressed while the file still loads keeps it silent', async () => {
   const screen = renderPlayer();
   await screen.findByText(book.chapters[0].name);
@@ -458,21 +422,8 @@ test('back button calls onBack', async () => {
   });
   await screen.findByText(book.chapters[0].name);
 
-  screen.press('button', 'Back to the chapters');
+  screen.press('button', 'Back');
   expect(backCalls).toBe(1);
-});
-
-test('leaving the screen stops the audio actor', async () => {
-  const screen = renderPlayer();
-  await screen.findByText(book.chapters[0].name);
-  sendAudio(screen.audio, { type: 'audio.loaded' });
-  expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
-  expect(screen.audio.activeCount()).toBe(1);
-
-  screen.unmount();
-  await Promise.resolve();
-  expect(screen.audio.activeCount()).toBe(0);
-  expect(screen.audio.lifecycle).toEqual([`open:${firstUri}`, `close:${firstUri}`]);
 });
 
 type RenderedPlayer = ReturnType<typeof renderPlayer>;
@@ -493,8 +444,6 @@ function seekCommands(screen: RenderedPlayer) {
 
 test('shows the disabled bar without time until progress and then moves with playback', async () => {
   const screen = renderPlayer();
-  expect(screen.queryByRole('slider')).toBeNull();
-
   await screen.findByText(book.chapters[0].name);
   const slider = getSlider(screen);
   expect(slider.disabled).toBe(true);
@@ -886,7 +835,7 @@ test('both skip buttons are disabled before the duration is known and after the 
   expect(seekCommands(screen)).toEqual([]);
 });
 
-test('leaving the player during the wait sends no seek', async () => {
+test('leaving the player during the wait keeps the actor and sends the pending seek', async () => {
   const screen = renderPlayer();
   await screen.findByText(book.chapters[0].name);
   sendAudio(screen.audio, { type: 'audio.loaded' });
@@ -902,8 +851,8 @@ test('leaving the player during the wait sends no seek', async () => {
     act(() => {
       vi.advanceTimersByTime(300);
     });
-    expect(seekCommands(screen)).toEqual([]);
-    expect(screen.audio.activeCount()).toBe(0);
+    expect(seekCommands(screen)).toEqual([{ position: 50, type: 'audio.seek', uri: firstUri }]);
+    expect(screen.audio.activeCount()).toBe(1);
   } finally {
     vi.useRealTimers();
   }
@@ -963,35 +912,102 @@ test('after the last chapter the bar is disabled at the end with total over tota
   expect(screen.queryByText(timePattern)).toBeNull();
 });
 
-test('shows no bar while loading or without the book and retry after a load error starts unknown', async () => {
-  const loading = renderPlayer();
-  expect(loading.queryByRole('slider')).toBeNull();
-  await loading.findByText(book.chapters[0].name);
-  expect(getSlider(loading).disabled).toBe(true);
-  loading.unmount();
+test('shows only the back button while restoring or when nothing is playing', async () => {
+  const pendingRestore = createAsyncLogic<RestoredPlayback | null, void>({
+    run: () => new Promise<RestoredPlayback | null>(() => {}),
+  });
+  const restoringAudio = createFakeAudio();
+  const restoringActor = createPlayerActor(restoringAudio, pendingRestore);
+  const restoring = renderScreen(<PlayerScreen onBack={() => {}} player={restoringActor} />);
+  expect(restoringActor.getSnapshot().matches('restoring')).toBe(true);
+  expect(restoring.getByRoleAndName('button', 'Back')).toBeTruthy();
+  expect(restoring.queryByRole('slider')).toBeNull();
+  expect(restoring.queryByRole('button', { name: 'Play' })).toBeNull();
+  expect(restoring.queryByRole('button', { name: 'Pause' })).toBeNull();
+  expect(restoring.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(restoring.queryByText(book.title)).toBeNull();
+  restoring.unmount();
+  restoringActor.stop();
 
-  const missing = renderPlayer({ attempts: [null] });
-  await missing.findByText('This book is no longer in the app.');
-  expect(missing.queryByRole('slider')).toBeNull();
-  missing.unmount();
+  const idleRestore = createAsyncLogic<RestoredPlayback | null, void>({
+    run: async () => null,
+  });
+  const idleActor = createPlayerActor(createFakeAudio(), idleRestore);
+  await waitFor(idleActor, (snapshot) => snapshot.matches('nothingPlaying'), { timeout: 1000 });
+  const idle = renderScreen(<PlayerScreen onBack={() => {}} player={idleActor} />);
+  expect(idle.getByRoleAndName('button', 'Back')).toBeTruthy();
+  expect(idle.queryByRole('slider')).toBeNull();
+  expect(idle.queryByRole('button', { name: 'Play' })).toBeNull();
+  expect(idle.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(idle.queryByText(book.title)).toBeNull();
+  idle.unmount();
+  idleActor.stop();
+});
 
-  const failed = renderPlayer({ attempts: [new Error('disk unavailable'), book] });
-  await failed.findByText('This book could not be opened.');
-  expect(failed.queryByRole('slider')).toBeNull();
-  failed.press('button', 'Try again');
-  await failed.findByText(book.chapters[0].name);
-  const retried = getSlider(failed);
-  expect(retried.disabled).toBe(true);
-  expect(retried.value).toBe('0');
-  expect(retried.max).toBe('1');
-  expect(failed.queryByText(timePattern)).toBeNull();
+test('mounting and unmounting on a playing actor changes neither its state nor its audio', async () => {
+  const audio = createFakeAudio();
+  const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
+    run: async () => null,
+  });
+  const actor = createPlayerActor(audio, restorePlayback);
+  actor.send({ book, chapterIndex: 0, type: 'chapter.opened' });
+  actor.send({ type: 'audio.loaded' });
+  const before = actor.getSnapshot();
+  expect(before.matches({ openChapter: { playback: 'playing' } })).toBe(true);
+  const lifecycleBefore = [...audio.lifecycle];
+  const commandsBefore = [...audio.commands];
+
+  const mounted = renderScreen(<PlayerScreen onBack={() => {}} player={actor} />);
+  expect(mounted.getByText(book.chapters[0].name)).toBeTruthy();
+  expect(mounted.getByRoleAndName('button', 'Pause')).toBeTruthy();
+  expect(actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
+  expect(audio.activeCount()).toBe(1);
+  expect(audio.lifecycle).toEqual(lifecycleBefore);
+  expect(audio.commands).toEqual(commandsBefore);
+
+  mounted.unmount();
+  await Promise.resolve();
+  expect(actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
+  expect(actor.getSnapshot().context).toEqual(before.context);
+  expect(audio.activeCount()).toBe(1);
+  expect(audio.lifecycle).toEqual(lifecycleBefore);
+  expect(audio.commands).toEqual(commandsBefore);
+  actor.stop();
+});
+
+test('shows the restored position and time before the audio is ready with the skip buttons disabled', async () => {
+  const screen = await renderRestoredPlayer(restoredPlayback);
+  await screen.findByText(book.chapters[1].name);
+  expect(screen.getByText('1:15 / 4:10')).toBeTruthy();
+  expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
+  const slider = getSlider(screen);
+  expect(slider.disabled).toBe(true);
+  expect(slider.value).toBe('75');
+  expect(slider.max).toBe('250');
+  const back = screen.getByRoleAndName('button', 'Back 15 seconds') as HTMLButtonElement;
+  const forward = screen.getByRoleAndName('button', 'Forward 15 seconds') as HTMLButtonElement;
+  expect(back.disabled).toBe(true);
+  expect(forward.disabled).toBe(true);
+  screen.press('button', 'Back 15 seconds');
+  screen.press('button', 'Forward 15 seconds');
+  expect(seekCommands(screen)).toEqual([]);
+  expect(screen.audio.commands).toEqual([]);
+
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
+  expect(screen.audio.commands).toEqual([]);
+
+  sendAudio(screen.audio, { duration: 250, position: 75, type: 'audio.progress' });
+  expect(getSlider(screen).disabled).toBe(false);
+  const readyBack = screen.getByRoleAndName('button', 'Back 15 seconds') as HTMLButtonElement;
+  expect(readyBack.disabled).toBe(false);
 });
 
 for (const [errorEvent, errorMessage] of [
   ['audio.fileMissing', 'This audio file is missing.'],
   ['audio.failed', 'This book could not be played.'],
 ] as const) {
-  test(`hides the bar on ${errorEvent} and retry starts from an unknown duration`, async () => {
+  test(`hides the bar on ${errorEvent} and retry keeps the position and duration`, async () => {
     const screen = renderPlayer();
     await screen.findByText(book.chapters[0].name);
     sendAudio(screen.audio, { type: 'audio.loaded' });
@@ -1007,9 +1023,11 @@ for (const [errorEvent, errorMessage] of [
     screen.press('button', 'Try again');
     const retried = getSlider(screen);
     expect(retried.disabled).toBe(true);
-    expect(retried.value).toBe('0');
-    expect(retried.max).toBe('1');
-    expect(screen.queryByText(timePattern)).toBeNull();
+    expect(retried.value).toBe('10');
+    expect(retried.max).toBe('100');
+    expect(screen.getByText('0:10 / 1:40')).toBeTruthy();
+    const back = screen.getByRoleAndName('button', 'Back 15 seconds') as HTMLButtonElement;
+    expect(back.disabled).toBe(true);
 
     sendAudio(screen.audio, { duration: 150, position: 5, type: 'audio.progress' });
     expect(retried.disabled).toBe(false);

@@ -1,10 +1,11 @@
 import { createAsyncLogic, createCallbackLogic, setup, types } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import type { AudioCommand, AudioInput } from './audioProtocol.ts';
+import type { RestoredPlayback } from './savedPlayback.ts';
 
 type NoPayload = Record<never, never>;
 
-const loadBook = createAsyncLogic<Book | null, { bookId: string }>({
+const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
   run: async () => {
     throw new Error('not provided');
   },
@@ -20,13 +21,19 @@ function clampPosition(position: number, duration: number | null): number {
   return Math.max(0, Math.min(position, duration ?? position));
 }
 
+const nothingPlayingContext = {
+  book: null,
+  chapterIndex: 0,
+  duration: null,
+  position: 0,
+};
+
 export const playerMachine = setup({
-  actors: { audio, loadBook },
+  actors: { audio, restorePlayback },
   delays: { seekDebounce: 250 },
   schemas: {
     context: types<{
       book: Book | null;
-      bookId: string;
       chapterIndex: number;
       duration: number | null;
       position: number;
@@ -41,13 +48,14 @@ export const playerMachine = setup({
       'audio.seeked': types<{ position: number }>(),
       'audio.started': types<NoPayload>(),
       'audio.stopped': types<NoPayload>(),
+      'chapter.opened': types<{ book: Book; chapterIndex: number }>(),
+      closed: types<NoPayload>(),
       pause: types<NoPayload>(),
       play: types<NoPayload>(),
       retry: types<NoPayload>(),
       'seekBar.dragged': types<{ position: number }>(),
       'skipButton.pressed': types<{ seconds: -15 | 15 }>(),
     },
-    input: types<{ bookId: string; chapterIndex: number }>(),
   },
   states: {
     fileMissing: {
@@ -55,6 +63,9 @@ export const playerMachine = setup({
     },
     finished: {
       schemas: { context: types<{ book: Book; chapterIndex: number }>() },
+    },
+    nothingPlaying: {
+      schemas: { context: types<{ book: null }>() },
     },
     openChapter: {
       schemas: { context: types<{ book: Book; chapterIndex: number }>() },
@@ -64,18 +75,19 @@ export const playerMachine = setup({
           states: {
             interrupted: {},
             opening: {},
+            openingRestored: {},
             paused: {},
             playing: {},
             starting: {},
           },
         },
         seekBar: {
-          initial: 'durationUnknown',
+          initial: 'waitingForAudio',
           states: {
             dragging: {},
-            durationUnknown: {},
             following: {},
             seeking: {},
+            waitingForAudio: {},
           },
         },
       },
@@ -84,66 +96,70 @@ export const playerMachine = setup({
     playbackFailed: {
       schemas: { context: types<{ book: Book; chapterIndex: number }>() },
     },
+    restoring: {
+      schemas: { context: types<{ book: null }>() },
+    },
   },
 }).createMachine({
-  context: ({ input }) => ({
+  context: {
     book: null,
-    bookId: input.bookId,
-    chapterIndex: input.chapterIndex,
+    chapterIndex: 0,
     duration: null,
     position: 0,
-  }),
-  initial: 'loadingBook',
-  states: {
-    bookFailed: {
-      on: { retry: { target: 'loadingBook' } },
+  },
+  initial: 'restoring',
+  on: {
+    'chapter.opened': ({ event }) => ({
+      context: {
+        book: event.book,
+        chapterIndex: event.chapterIndex,
+        duration: null,
+        position: 0,
+      },
+      target: '.openChapter.playback.starting',
+    }),
+    closed: {
+      context: nothingPlayingContext,
+      target: '.nothingPlaying',
     },
-    bookMissing: {},
+  },
+  states: {
     fileMissing: {
       on: { retry: { target: 'openChapter.playback.opening' } },
     },
     finished: {
       on: {
-        play: { context: { chapterIndex: 0 }, target: 'openChapter.playback.starting' },
-      },
-    },
-    loadingBook: {
-      invoke: {
-        id: 'loadBook',
-        input: ({ context }) => ({ bookId: context.bookId }),
-        onDone: ({ context, event }) => {
-          const book = event.output;
-          if (
-            book === null ||
-            !Number.isInteger(context.chapterIndex) ||
-            context.chapterIndex < 0 ||
-            context.chapterIndex >= book.chapters.length
-          ) {
-            return { target: 'bookMissing' };
-          }
-          return {
-            context: { book },
-            target: 'openChapter.playback.starting',
-          };
+        play: {
+          context: { chapterIndex: 0, duration: null, position: 0 },
+          target: 'openChapter.playback.starting',
         },
-        onError: { target: 'bookFailed' },
-        src: 'loadBook',
       },
     },
+    nothingPlaying: {},
     openChapter: {
-      entry: () => ({ context: { duration: null, position: 0 } }),
       invoke: {
         id: 'audio',
         input: ({ context }) => ({
           isLastTrack: context.chapterIndex === context.book.chapters.length - 1,
+          startPosition: context.position,
           title: context.book.title,
           uri: context.book.chapters[context.chapterIndex].uri,
         }),
         src: 'audio',
       },
       on: {
-        'audio.failed': { target: 'playbackFailed' },
-        'audio.fileMissing': { target: 'fileMissing' },
+        'audio.failed': ({ self }) => {
+          if (self.getSnapshot().matches({ openChapter: { playback: 'openingRestored' } })) {
+            return { context: nothingPlayingContext, target: 'nothingPlaying' };
+          }
+          return { target: 'playbackFailed' };
+        },
+        'audio.fileMissing': ({ self }) => {
+          if (self.getSnapshot().matches({ openChapter: { playback: 'openingRestored' } })) {
+            return { context: nothingPlayingContext, target: 'nothingPlaying' };
+          }
+          return { target: 'fileMissing' };
+        },
         'audio.finished': ({ context, self }) => {
           const current = self.getSnapshot();
           const paused = current.matches({ openChapter: { playback: 'paused' } });
@@ -157,7 +173,7 @@ export const playerMachine = setup({
           const nextIndex = context.chapterIndex + 1;
           if (nextIndex < context.book.chapters.length) {
             return {
-              context: { chapterIndex: nextIndex },
+              context: { chapterIndex: nextIndex, duration: null, position: 0 },
               reenter: true,
               target: paused ? '.playback.opening' : '.playback.starting',
             };
@@ -182,6 +198,12 @@ export const playerMachine = setup({
               },
             },
             opening: {
+              on: {
+                'audio.loaded': { target: 'paused' },
+                play: { target: 'starting' },
+              },
+            },
+            openingRestored: {
               on: {
                 'audio.loaded': { target: 'paused' },
                 play: { target: 'starting' },
@@ -220,7 +242,7 @@ export const playerMachine = setup({
           },
         },
         seekBar: {
-          initial: 'durationUnknown',
+          initial: 'waitingForAudio',
           on: {
             'skipButton.pressed': ({ children, context, event }, enq) => {
               if (context.duration === null) {
@@ -245,21 +267,6 @@ export const playerMachine = setup({
                   reenter: true,
                   target: 'dragging',
                 }),
-              },
-            },
-            durationUnknown: {
-              on: {
-                'audio.progress': ({ event }) => {
-                  if (event.duration > 0) {
-                    return {
-                      context: {
-                        duration: event.duration,
-                        position: clampPosition(event.position, event.duration),
-                      },
-                      target: 'following',
-                    };
-                  }
-                },
               },
             },
             following: {
@@ -289,6 +296,22 @@ export const playerMachine = setup({
                 }),
               },
             },
+            waitingForAudio: {
+              on: {
+                'audio.progress': ({ event }) => {
+                  if (event.duration > 0) {
+                    return {
+                      context: {
+                        duration: event.duration,
+                        position: clampPosition(event.position, event.duration),
+                      },
+                      target: 'following',
+                    };
+                  }
+                },
+                'skipButton.pressed': undefined,
+              },
+            },
           },
         },
       },
@@ -296,6 +319,34 @@ export const playerMachine = setup({
     },
     playbackFailed: {
       on: { retry: { target: 'openChapter.playback.opening' } },
+    },
+    restoring: {
+      invoke: {
+        id: 'restorePlayback',
+        onDone: ({ event }) => {
+          const restored = event.output;
+          if (restored === null) {
+            return {
+              context: nothingPlayingContext,
+              target: 'nothingPlaying',
+            };
+          }
+          return {
+            context: {
+              book: restored.book,
+              chapterIndex: restored.chapterIndex,
+              duration: restored.duration,
+              position: restored.position,
+            },
+            target: 'openChapter.playback.openingRestored',
+          };
+        },
+        onError: {
+          context: nothingPlayingContext,
+          target: 'nothingPlaying',
+        },
+        src: 'restorePlayback',
+      },
     },
   },
 });

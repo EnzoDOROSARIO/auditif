@@ -100,12 +100,12 @@
       ],
       "types": []
     },
-    "CO1X4w75+p2NnmfQ4wOjNg==": {
+    "BWeRD9t9Hsggly6DeYuyrw==": {
       "description": "Accessibility label for the back button on the player screen",
       "tokens": [],
       "translations": [
         {
-          "translation": "Retour aux chapitres",
+          "translation": "Retour",
           "variations": {}
         }
       ],

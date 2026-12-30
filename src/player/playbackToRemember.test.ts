@@ -1,0 +1,113 @@
+import { expect, test } from 'vite-plus/test';
+import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
+import type { Book } from '../books/Book.ts';
+import type { AudioCommand, AudioInput } from './audioProtocol.ts';
+import { playbackToRemember } from './playbackToRemember.ts';
+import { playerMachine } from './playerMachine.ts';
+import type { RestoredPlayback } from './savedPlayback.ts';
+
+const book: Book = {
+  chapters: [
+    { name: 'The First Room', uri: 'file:///books/quiet/01.mp3' },
+    { name: 'The Last Shelf', uri: 'file:///books/quiet/02.mp3' },
+  ],
+  id: 'book-1',
+  title: 'The Quiet Library',
+};
+
+const audio = createCallbackLogic<AudioCommand, AudioInput>({
+  run: () => {},
+});
+
+function createMachine(restore: RestoredPlayback | null = null) {
+  const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
+    run: async () => restore,
+  });
+  return playerMachine.provide({ actors: { audio, restorePlayback } });
+}
+
+function openChapter(chapterIndex = 0, restore: RestoredPlayback | null = null) {
+  const actor = createActor(createMachine(restore)).start();
+  actor.send({ book, chapterIndex, type: 'chapter.opened' });
+  return actor;
+}
+
+test('remembers an open chapter with a known duration', () => {
+  const actor = openChapter();
+  actor.send({ duration: 100, position: 40, type: 'audio.progress' });
+  expect(playbackToRemember(actor.getSnapshot())).toEqual({
+    bookId: book.id,
+    chapterIndex: 0,
+    duration: 100,
+    position: 40,
+  });
+});
+
+test('remembers a restored chapter whose duration is known before audio progress', async () => {
+  const actor = createActor(
+    createMachine({
+      book,
+      chapterIndex: 1,
+      duration: 250,
+      position: 75,
+    }),
+  ).start();
+  await waitFor(actor, (snapshot) => snapshot.matches('openChapter'), { timeout: 1000 });
+  expect(playbackToRemember(actor.getSnapshot())).toEqual({
+    bookId: book.id,
+    chapterIndex: 1,
+    duration: 250,
+    position: 75,
+  });
+});
+
+test('forgets in nothingPlaying', async () => {
+  const actor = createActor(createMachine()).start();
+  await waitFor(actor, (snapshot) => snapshot.matches('nothingPlaying'), { timeout: 1000 });
+  expect(playbackToRemember(actor.getSnapshot())).toBeNull();
+});
+
+test('forgets in finished', () => {
+  const actor = openChapter(1);
+  actor.send({ type: 'audio.loaded' });
+  actor.send({ type: 'audio.finished' });
+  expect(actor.getSnapshot().matches('finished')).toBe(true);
+  expect(playbackToRemember(actor.getSnapshot())).toBeNull();
+});
+
+test('leaves the saved playback alone while restoring', () => {
+  const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
+    run: () => new Promise<RestoredPlayback | null>(() => {}),
+  });
+  const actor = createActor(playerMachine.provide({ actors: { audio, restorePlayback } })).start();
+  expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
+  actor.stop();
+});
+
+test('leaves the saved playback alone when the duration is not known yet', () => {
+  const actor = openChapter();
+  expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
+});
+
+test('leaves the saved playback alone while dragging the seek bar', () => {
+  const actor = openChapter();
+  actor.send({ duration: 100, position: 40, type: 'audio.progress' });
+  actor.send({ position: 20, type: 'seekBar.dragged' });
+  expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
+});
+
+test('leaves the saved playback alone in fileMissing', () => {
+  const actor = openChapter();
+  actor.send({ duration: 100, position: 40, type: 'audio.progress' });
+  actor.send({ type: 'audio.fileMissing' });
+  expect(actor.getSnapshot().matches('fileMissing')).toBe(true);
+  expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
+});
+
+test('leaves the saved playback alone in playbackFailed', () => {
+  const actor = openChapter();
+  actor.send({ duration: 100, position: 40, type: 'audio.progress' });
+  actor.send({ type: 'audio.failed' });
+  expect(actor.getSnapshot().matches('playbackFailed')).toBe(true);
+  expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
+});
