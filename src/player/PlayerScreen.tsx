@@ -1,3 +1,4 @@
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useActor } from '@xstate/react';
 import { fbs } from 'fbtee';
 import type { ReactNode } from 'react';
@@ -5,9 +6,8 @@ import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertMessage } from '../ui/AlertMessage.tsx';
 import { BackButton } from '../ui/BackButton.tsx';
+import colors from '../ui/colors.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
-import { PauseIcon } from '../ui/PauseIcon.tsx';
-import { PlayIcon } from '../ui/PlayIcon.tsx';
 import type { PlayerMachine } from './playerMachine.ts';
 
 type PlayerScreenProps = {
@@ -36,10 +36,10 @@ function PlayPauseButton({
       onPress={onPress}
     >
       {isPause ? (
-        <PauseIcon />
+        <MaterialCommunityIcons aria-hidden color={colors.background} name="pause" size={40} />
       ) : (
         <View className="translate-x-0.5">
-          <PlayIcon />
+          <MaterialCommunityIcons aria-hidden color={colors.background} name="play" size={40} />
         </View>
       )}
     </Pressable>

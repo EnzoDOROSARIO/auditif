@@ -17,11 +17,6 @@ module.exports = withUniwindConfig(
   {
     ...config,
     cacheVersion: cache.digest('hex'),
-    resolver: {
-      ...config.resolver,
-      assetExts: config.resolver.assetExts.filter((ext) => ext !== 'svg'),
-      sourceExts: [...config.resolver.sourceExts, 'svg'],
-    },
     transformer: {
       ...config.transformer,
       babelTransformerPath: require.resolve('./metro.transformer.cjs'),

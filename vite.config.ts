@@ -77,9 +77,6 @@ export default defineConfig({
           import.meta.url,
         ),
       ),
-      'react-native-svg': fileURLToPath(
-        new URL('./node_modules/react-native-svg/lib/module/index.js', import.meta.url),
-      ),
     },
     environment: 'happy-dom',
     setupFiles: ['./src/tests/setup.ts'],

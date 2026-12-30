@@ -1,9 +1,10 @@
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useActor } from '@xstate/react';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import colors from '../ui/colors.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
-import { FolderPlusIcon } from '../ui/FolderPlusIcon.tsx';
 import { RowList } from '../ui/RowList.tsx';
 import { libraryMachine } from './libraryMachine.ts';
 
@@ -129,7 +130,12 @@ export function LibraryScreen({ machine, onOpenBook }: LibraryScreenProps) {
             </FilledButton>
           ) : snapshot.matches('browsing') || snapshot.matches('pickingFolder') ? (
             <FilledButton onPress={() => send({ type: 'import' })}>
-              <FolderPlusIcon />
+              <MaterialCommunityIcons
+                aria-hidden
+                color={colors.background}
+                name="folder-plus-outline"
+                size={24}
+              />
               <Text className="text-base font-semibold text-background">
                 <fbt desc="Primary button to import a folder of audiobooks">Import a folder</fbt>
               </Text>

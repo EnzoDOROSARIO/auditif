@@ -1,5 +1,6 @@
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Pressable, View } from 'react-native';
-import { ChevronLeftIcon } from './ChevronLeftIcon.tsx';
+import colors from './colors.ts';
 
 type BackButtonProps = {
   readonly label: string;
@@ -15,7 +16,7 @@ export function BackButton({ label, onPress }: BackButtonProps) {
         className="size-12 items-center justify-center rounded-full active:bg-muted"
         onPress={onPress}
       >
-        <ChevronLeftIcon />
+        <MaterialCommunityIcons aria-hidden color={colors.text} name="chevron-left" size={24} />
       </Pressable>
     </View>
   );

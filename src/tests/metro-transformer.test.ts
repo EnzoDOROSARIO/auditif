@@ -45,13 +45,6 @@ test('Metro compiles translations and React while keeping Expo development trans
         loc: expect.objectContaining({ start: expect.objectContaining({ line: 3 }) }),
       }),
     );
-
-    const svg = await transform({
-      filename: join(directory, 'icon.svg'),
-      options,
-      src: '<svg viewBox="0 0 16 16"><path d="M0 0h16v16z"/></svg>',
-    });
-    expect(JSON.stringify(svg.ast)).toContain('react-native-svg');
   } finally {
     rmSync(directory, { recursive: true });
   }

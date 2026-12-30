@@ -1,7 +1,6 @@
 const { createRequire } = require('node:module');
 const { extname } = require('node:path');
 const { originalPositionFor, TraceMap } = require('@jridgewell/trace-mapping');
-const { createTransformer } = require('react-native-svg-transformer');
 
 const expoRequire = createRequire(require.resolve('expo/package.json'));
 const upstreamTransformer = expoRequire('@expo/metro-config/babel-transformer');
@@ -87,4 +86,4 @@ const transform = async (args) => {
   });
 };
 
-module.exports.transform = createTransformer({ transform });
+module.exports.transform = transform;
