@@ -1,17 +1,6 @@
 {
   "fb-locale": "fr-FR",
   "translations": {
-    "qj24277RYuA6hNwHbOc1/Q==": {
-      "description": "Screen not found title",
-      "tokens": [],
-      "translations": [
-        {
-          "translation": "Cet écran n'existe pas.",
-          "variations": {}
-        }
-      ],
-      "types": []
-    },
     "JEIHdHQTcsk+A46xdyWmNQ==": {
       "description": "Button to try loading or playing again",
       "tokens": [],
@@ -205,17 +194,6 @@
       "translations": [
         {
           "translation": "Importer un dossier",
-          "variations": {}
-        }
-      ],
-      "types": []
-    },
-    "SPEItgdkPKIwgYcyuL2bYA==": {
-      "description": "Go back link",
-      "tokens": [],
-      "translations": [
-        {
-          "translation": "Retour à l'accueil",
           "variations": {}
         }
       ],
