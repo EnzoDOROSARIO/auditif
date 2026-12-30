@@ -64,8 +64,7 @@
     "typescript": "^7.0.2",
     "vite": "catalog:",
     "vite-plus": "catalog:",
-    "vitest": "catalog:",
-    "vitest-react-native": "^0.1.5"
+    "vitest": "catalog:"
   },
   "packageManager": "pnpm@12.18.0",
   "expo": {
