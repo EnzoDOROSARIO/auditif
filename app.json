@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "NKZW App",
-    "slug": "nkzw-app",
+    "name": "Auditif",
+    "slug": "auditif",
     "version": "1.0.0",
-    "scheme": "nkzw-app",
+    "scheme": "auditif",
     "web": {
       "bundler": "metro",
       "output": "static",
