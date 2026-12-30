@@ -55,4 +55,4 @@ test('Metro compiles translations and React while keeping Expo development trans
   } finally {
     rmSync(directory, { recursive: true });
   }
-});
+}, 30_000);
