@@ -10,9 +10,11 @@ import { Platform } from 'react-native';
 import { createCallbackLogic } from 'xstate';
 import type { AudioCommand, AudioInput } from '../player/audioProtocol.ts';
 
-const releaseDelayMs = 5000;
+// Native status updates keep arriving in background, where JS timers are paused.
+const handoverSeconds = 5;
 
 let audioModePromise: Promise<void> | undefined;
+let finishedPlayer: AudioPlayer | undefined;
 
 function ensureAudioMode(): Promise<void> {
   if (!audioModePromise) {
@@ -27,9 +29,15 @@ function ensureAudioMode(): Promise<void> {
   return audioModePromise;
 }
 
+function releaseFinishedPlayer(): void {
+  finishedPlayer?.release();
+  finishedPlayer = undefined;
+}
+
 export const audio = createCallbackLogic<AudioCommand, AudioInput>(
   ({ input, receive, sendBack }) => {
     if (!new File(input.uri).exists) {
+      releaseFinishedPlayer();
       sendBack({ type: 'audio.fileMissing' });
       return;
     }
@@ -38,6 +46,7 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
     try {
       player = createAudioPlayer(input.uri, { keepAudioSessionActive: true });
     } catch {
+      releaseFinishedPlayer();
       sendBack({ type: 'audio.failed' });
       return;
     }
@@ -72,6 +81,10 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
         if (!status.didJustFinish) {
           sendBack({ type: 'audio.stopped' });
         }
+      }
+
+      if (status.playing && status.currentTime >= handoverSeconds) {
+        releaseFinishedPlayer();
       }
 
       if (status.didJustFinish) {
@@ -112,10 +125,9 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
       wantsToPlay = false;
       subscription.remove();
       player.pause();
-      if (finished) {
-        setTimeout(() => {
-          player.release();
-        }, releaseDelayMs);
+      releaseFinishedPlayer();
+      if (finished && !input.isLastTrack) {
+        finishedPlayer = player;
       } else {
         player.release();
       }

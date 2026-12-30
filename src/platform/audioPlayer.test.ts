@@ -726,58 +726,108 @@ test('stopping the actor while loading releases the player immediately', async (
   }
 });
 
-test('releases the old player after the delay and sends no later events', async () => {
+test('keeps a finished non-last player until the next file has played for five seconds', async () => {
+  const firstUri = 'file:///book/001.mp3';
+  const secondUri = 'file:///book/002.mp3';
+  fsMock.state.existing.add(firstUri);
+  fsMock.state.existing.add(secondUri);
+  const audioLogic = await loadAudio();
+  const first = createHarness(audioLogic, makeInput(firstUri));
+  first.start();
+  const firstPlayer = lastPlayer();
+  firstPlayer.emit(makeStatus({ didJustFinish: true, isLoaded: true }));
+  await waitFor(first, (snapshot) => snapshot.context.events.length === 2, {
+    timeout: 1000,
+  });
+  first.stop();
+  expect(firstPlayer.pauseCalls).toBe(1);
+  expect(firstPlayer.releaseCalls).toBe(0);
+  expect(firstPlayer.listeners.size).toBe(0);
+
+  const second = createHarness(audioLogic, makeInput(secondUri, { isLastTrack: true }));
+  second.start();
+  const secondPlayer = lastPlayer();
+  audioChild(second).send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(secondPlayer.playCalls).toBe(1);
+  });
+
+  secondPlayer.emit(makeStatus({ currentTime: 4.9, playing: true }));
+  await settle();
+  expect(firstPlayer.releaseCalls).toBe(0);
+
+  secondPlayer.emit(makeStatus({ currentTime: 5, playing: true }));
+  expect(firstPlayer.releaseCalls).toBe(1);
+  secondPlayer.emit(makeStatus({ currentTime: 6, playing: true }));
+  expect(firstPlayer.releaseCalls).toBe(1);
+  second.stop();
+});
+
+test('releases the last finished player at once', async () => {
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
   const audioLogic = await loadAudio();
-  const modeGate = deferred();
-  audioMock.state.modeHandler = () => modeGate.promise;
-  const actor = createHarness(audioLogic, makeInput(uri));
+  const actor = createHarness(audioLogic, makeInput(uri, { isLastTrack: true }));
   actor.start();
   const player = lastPlayer();
 
-  player.emit(makeStatus({ isLoaded: true }));
-  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
-    timeout: 1000,
-  });
-  const child = actor.getSnapshot().children.audio;
-  if (!child) {
-    throw new Error('Audio actor was not invoked');
-  }
-  child.send({ type: 'audio.play' });
   player.emit(makeStatus({ didJustFinish: true, isLoaded: true }));
   await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
     timeout: 1000,
   });
+  actor.stop();
+  expect(player.pauseCalls).toBe(1);
+  expect(player.releaseCalls).toBe(1);
+  expect(player.lifecycle).toEqual(['listener.remove', 'pause', 'player.release']);
+});
 
-  vi.useFakeTimers();
-  try {
-    actor.stop();
-    expect(player.pauseCalls).toBe(1);
-    expect(player.releaseCalls).toBe(0);
-    expect(player.lifecycle).toEqual(['listener.remove', 'pause']);
+test('releases both players when leaving while the next file is loading', async () => {
+  const firstUri = 'file:///book/001.mp3';
+  const secondUri = 'file:///book/002.mp3';
+  fsMock.state.existing.add(firstUri);
+  fsMock.state.existing.add(secondUri);
+  const audioLogic = await loadAudio();
+  const first = createHarness(audioLogic, makeInput(firstUri));
+  first.start();
+  const firstPlayer = lastPlayer();
+  firstPlayer.emit(makeStatus({ didJustFinish: true, isLoaded: true }));
+  await waitFor(first, (snapshot) => snapshot.context.events.length === 2, {
+    timeout: 1000,
+  });
+  first.stop();
 
-    vi.advanceTimersByTime(4999);
-    expect(player.releaseCalls).toBe(0);
+  const second = createHarness(audioLogic, makeInput(secondUri, { isLastTrack: true }));
+  second.start();
+  const secondPlayer = lastPlayer();
+  expect(firstPlayer.releaseCalls).toBe(0);
 
-    vi.advanceTimersByTime(1);
-    expect(player.releaseCalls).toBe(1);
-    expect(player.lifecycle).toEqual(['listener.remove', 'pause', 'player.release']);
+  second.stop();
+  expect(firstPlayer.releaseCalls).toBe(1);
+  expect(secondPlayer.releaseCalls).toBe(1);
+});
 
-    vi.advanceTimersByTime(10_000);
-    expect(player.releaseCalls).toBe(1);
-  } finally {
-    vi.useRealTimers();
-  }
-  expect(player.listeners.size).toBe(0);
+test('releases the held player when the next file is missing', async () => {
+  const firstUri = 'file:///book/001.mp3';
+  const secondUri = 'file:///book/002.mp3';
+  fsMock.state.existing.add(firstUri);
+  const audioLogic = await loadAudio();
+  const first = createHarness(audioLogic, makeInput(firstUri));
+  first.start();
+  const firstPlayer = lastPlayer();
+  firstPlayer.emit(makeStatus({ didJustFinish: true, isLoaded: true }));
+  await waitFor(first, (snapshot) => snapshot.context.events.length === 2, {
+    timeout: 1000,
+  });
+  first.stop();
 
-  modeGate.resolve();
-  await settle();
-  expect(player.playCalls).toBe(0);
-  player.emit(makeStatus({ playing: true }));
-  await settle();
-  expect(actor.getSnapshot().context.events).toEqual([
-    { type: 'audio.loaded' },
-    { type: 'audio.finished' },
-  ]);
+  const second = createHarness(audioLogic, makeInput(secondUri, { isLastTrack: true }));
+  second.start();
+  await waitFor(second, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  expect(second.getSnapshot().context.events).toEqual([{ type: 'audio.fileMissing' }]);
+  expect(audioMock.state.players).toHaveLength(1);
+  expect(firstPlayer.releaseCalls).toBe(1);
+  second.stop();
+  expect(firstPlayer.releaseCalls).toBe(1);
 });

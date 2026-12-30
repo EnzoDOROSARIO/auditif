@@ -289,6 +289,12 @@ test('plays both stored files and finishes through the real player machine', asy
   await vi.waitFor(() => {
     expect(secondPlayer.playCalls).toBe(1);
   });
+  expect(firstPlayer.releaseCalls).toBe(0);
+
+  secondPlayer.emit(makeStatus({ currentTime: 5, isLoaded: true, playing: true }));
+  await vi.waitFor(() => {
+    expect(firstPlayer.releaseCalls).toBe(1);
+  });
 
   secondPlayer.emit(
     makeStatus({
@@ -304,6 +310,7 @@ test('plays both stored files and finishes through the real player machine', asy
   });
   expect(actor.getSnapshot().children.audio).toBeUndefined();
   expect(secondPlayer.pauseCalls).toBe(1);
+  expect(secondPlayer.releaseCalls).toBe(1);
   expect(secondPlayer.listeners.size).toBe(0);
 
   actor.send({ type: 'play' });
