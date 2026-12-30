@@ -42,3 +42,4 @@ minimumReleaseAgeExclude:
   - expo-dev-menu@58.0.13
   - expo-font@58.0.12
   - fbtee@6.0.0
+  - xstate@6.0.0-beta.16
