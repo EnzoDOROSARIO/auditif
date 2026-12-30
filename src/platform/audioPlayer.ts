@@ -6,7 +6,7 @@ import {
   type AudioStatus,
 } from 'expo-audio';
 import { File } from 'expo-file-system';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { createCallbackLogic } from 'xstate';
 import type { AudioCommand, AudioInput } from '../player/audioProtocol.ts';
 
@@ -51,22 +51,81 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
       return;
     }
 
-    let loadedSent = false;
     let finished = false;
     let wasPlaying = false;
     let wantsToPlay = false;
     let activatedForLockScreen = false;
     let stopped = false;
+    const startPosition = input.startPosition;
+    let stage: 'waiting' | 'jumping' | 'ready' | 'failed' = 'waiting';
+    let latestStatus: AudioStatus | undefined;
+
+    const activateLockScreen = () => {
+      if (Platform.OS !== 'android' || activatedForLockScreen) {
+        return;
+      }
+      try {
+        player.setActiveForLockScreen(
+          true,
+          { title: input.title },
+          { isLiveStream: true, showSeekBackward: false, showSeekForward: false },
+        );
+      } catch {
+        return;
+      }
+      activatedForLockScreen = true;
+    };
 
     const handleStatus = (status: AudioStatus) => {
+      if (stopped) {
+        return;
+      }
+      latestStatus = status;
+
       if (status.error) {
-        sendBack({ type: 'audio.failed' });
+        if (stage !== 'failed') {
+          stage = 'failed';
+          sendBack({ type: 'audio.failed' });
+        }
         return;
       }
 
-      if (status.isLoaded && !loadedSent) {
-        loadedSent = true;
-        sendBack({ type: 'audio.loaded' });
+      if (status.isLoaded && stage === 'waiting') {
+        if (startPosition > 0) {
+          stage = 'jumping';
+          const loadedDuration = status.duration;
+          const target =
+            Number.isFinite(loadedDuration) && loadedDuration > 0
+              ? Math.max(0, Math.min(startPosition, Math.floor(loadedDuration) - 1))
+              : startPosition;
+          void player.seekTo(target, 0, 0).then(
+            () => {
+              if (stopped || stage !== 'jumping') {
+                return;
+              }
+              stage = 'ready';
+              sendBack({ type: 'audio.loaded' });
+              const duration = latestStatus?.duration;
+              if (duration !== undefined && Number.isFinite(duration) && duration > 0) {
+                sendBack({
+                  duration: Math.floor(duration),
+                  position: target,
+                  type: 'audio.progress',
+                });
+              }
+            },
+            () => {
+              if (stopped || stage !== 'jumping') {
+                return;
+              }
+              stage = 'failed';
+              sendBack({ type: 'audio.failed' });
+            },
+          );
+        } else {
+          stage = 'ready';
+          sendBack({ type: 'audio.loaded' });
+        }
       }
 
       if (status.playing && !wasPlaying) {
@@ -74,6 +133,7 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
         if (Platform.OS === 'android' && !wantsToPlay) {
           wantsToPlay = true;
           sendBack({ type: 'audio.resumedFromNotification' });
+          activateLockScreen();
         } else {
           sendBack({ type: 'audio.started' });
         }
@@ -89,7 +149,7 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
       }
 
       if (
-        !(AppState.currentState === 'background' && status.playing) &&
+        (startPosition <= 0 || stage === 'ready') &&
         Number.isFinite(status.currentTime) &&
         Number.isFinite(status.duration)
       ) {
@@ -117,14 +177,7 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
         wantsToPlay = true;
         void modePromise.then(() => {
           if (wantsToPlay) {
-            if (Platform.OS === 'android' && !activatedForLockScreen) {
-              activatedForLockScreen = true;
-              player.setActiveForLockScreen(
-                true,
-                { title: input.title },
-                { isLiveStream: true, showSeekBackward: false, showSeekForward: false },
-              );
-            }
+            activateLockScreen();
             player.play();
           }
         });
@@ -138,7 +191,7 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
             sendBack({ position, type: 'audio.seeked' });
           }
         };
-        void player.seekTo(position).then(notifySeeked, notifySeeked);
+        void player.seekTo(position, 0, 0).then(notifySeeked, notifySeeked);
       }
     });
 

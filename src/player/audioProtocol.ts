@@ -1,5 +1,6 @@
 export type AudioInput = {
   readonly isLastTrack: boolean;
+  readonly startPosition: number;
   readonly title: string;
   readonly uri: string;
 };

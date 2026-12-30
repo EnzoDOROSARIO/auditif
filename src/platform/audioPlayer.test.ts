@@ -30,7 +30,9 @@ const audioMock = vi.hoisted(() => {
     pauseCalls = 0;
     releaseCalls = 0;
     seekCalls: Array<number> = [];
+    seekTolerances: Array<readonly [number | undefined, number | undefined]> = [];
     seekHandler: ((seconds: number) => Promise<void>) | undefined;
+    lockScreenHandler: (() => void) | undefined;
 
     constructor(source: AudioSource, options?: AudioPlayerOptions) {
       this.source = source;
@@ -66,6 +68,7 @@ const audioMock = vi.hoisted(() => {
       options?: AudioLockScreenOptions,
     ): void {
       this.lockScreenCalls.push({ active, metadata, options });
+      this.lockScreenHandler?.();
       this.lifecycle.push('lockScreen');
     }
 
@@ -74,8 +77,13 @@ const audioMock = vi.hoisted(() => {
       this.lifecycle.push('player.release');
     }
 
-    seekTo(seconds: number): Promise<void> {
+    seekTo(
+      seconds: number,
+      toleranceMillisBefore?: number,
+      toleranceMillisAfter?: number,
+    ): Promise<void> {
       this.seekCalls.push(seconds);
+      this.seekTolerances.push([toleranceMillisBefore, toleranceMillisAfter]);
       return this.seekHandler ? this.seekHandler(seconds) : Promise.resolve();
     }
 
@@ -202,7 +210,13 @@ function setPlatform(os: 'android' | 'ios' | 'web'): void {
 }
 
 function makeInput(uri: string, overrides: Partial<AudioInput> = {}): AudioInput {
-  return { isLastTrack: false, title: 'The Quiet Library', uri, ...overrides };
+  return {
+    isLastTrack: false,
+    startPosition: 0,
+    title: 'The Quiet Library',
+    uri,
+    ...overrides,
+  };
 }
 
 function createHarness(audioLogic: AudioLogic, input: AudioInput) {
@@ -895,7 +909,7 @@ test('sends floored progress for finite current time and duration', async () => 
   actor.stop();
 });
 
-test('skips progress while backgrounded and playing but sends it when paused or active', async () => {
+test('sends progress while backgrounded and playing', async () => {
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
   const audioLogic = await loadAudio();
@@ -905,26 +919,16 @@ test('skips progress while backgrounded and playing but sends it when paused or 
 
   setAppState('background');
   player.emit(makeStatus({ currentTime: 12.4, duration: 100, isLoaded: true, playing: true }));
-  await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
-    timeout: 1000,
-  });
-  await settle();
-  expect(actor.getSnapshot().context.progress).toEqual([]);
-
-  player.emit(makeStatus({ currentTime: 13.9, duration: 100, isLoaded: true, playing: false }));
   await waitFor(actor, (snapshot) => snapshot.context.progress.length === 1, {
     timeout: 1000,
   });
-  expect(actor.getSnapshot().context.progress).toEqual([{ duration: 100, position: 13 }]);
-
-  setAppState('active');
-  player.emit(makeStatus({ currentTime: 20.9, duration: 100, isLoaded: true, playing: true }));
+  player.emit(makeStatus({ currentTime: 13.9, duration: 100, isLoaded: true, playing: true }));
   await waitFor(actor, (snapshot) => snapshot.context.progress.length === 2, {
     timeout: 1000,
   });
   expect(actor.getSnapshot().context.progress).toEqual([
+    { duration: 100, position: 12 },
     { duration: 100, position: 13 },
-    { duration: 100, position: 20 },
   ]);
   actor.stop();
 });
@@ -1021,4 +1025,326 @@ test('does not send audio.seeked after the actor was stopped', async () => {
   gate.resolve();
   await settle();
   expect(actor.getSnapshot().context.events).toEqual([]);
+});
+
+test('starts at a saved position: seeks first, then sends loaded and progress at that position', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { startPosition: 30 }));
+  actor.start();
+  const player = lastPlayer();
+  const gate = deferred();
+  player.seekHandler = () => gate.promise;
+
+  player.emit(makeStatus({ currentTime: 0, duration: 100, isLoaded: false }));
+  await settle();
+  expect(actor.getSnapshot().context.received).toEqual([]);
+
+  player.emit(makeStatus({ currentTime: 0, duration: 120.9, isLoaded: true }));
+  await vi.waitFor(() => {
+    expect(player.seekCalls).toEqual([30]);
+  });
+  expect(player.seekTolerances).toEqual([[0, 0]]);
+  await settle();
+  expect(actor.getSnapshot().context.received).toEqual([]);
+
+  player.emit(makeStatus({ currentTime: 0, duration: 120.9, isLoaded: true }));
+  await settle();
+  expect(actor.getSnapshot().context.received).toEqual([]);
+  expect(player.seekCalls).toEqual([30]);
+
+  gate.resolve();
+  await waitFor(actor, (snapshot) => snapshot.context.received.length === 2, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.received).toEqual([
+    { type: 'audio.loaded' },
+    { duration: 120, position: 30, type: 'audio.progress' },
+  ]);
+  expect(actor.getSnapshot().context.progress).toEqual([{ duration: 120, position: 30 }]);
+  expect(player.playCalls).toBe(0);
+  actor.stop();
+});
+
+test('clamps a start position equal to the duration to the last whole second and finishes after play', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { startPosition: 100 }));
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ duration: 100, isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.received.length === 2, {
+    timeout: 1000,
+  });
+  expect(player.seekCalls).toEqual([99]);
+  expect(actor.getSnapshot().context.received).toEqual([
+    { type: 'audio.loaded' },
+    { duration: 100, position: 99, type: 'audio.progress' },
+  ]);
+
+  audioChild(actor).send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  player.emit(makeStatus({ currentTime: 100, didJustFinish: true, duration: 100, isLoaded: true }));
+  await waitFor(
+    actor,
+    (snapshot) => snapshot.context.received.some((event) => event.type === 'audio.finished'),
+    { timeout: 1000 },
+  );
+  expect(actor.getSnapshot().context.received).toContainEqual({ type: 'audio.finished' });
+  actor.stop();
+});
+
+test('clamps a start position beyond the real duration to the last whole second and finishes after play', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { startPosition: 150 }));
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ duration: 100, isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.received.length === 2, {
+    timeout: 1000,
+  });
+  expect(player.seekCalls).toEqual([99]);
+  expect(actor.getSnapshot().context.received).toEqual([
+    { type: 'audio.loaded' },
+    { duration: 100, position: 99, type: 'audio.progress' },
+  ]);
+
+  audioChild(actor).send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  player.emit(makeStatus({ currentTime: 100, didJustFinish: true, duration: 100, isLoaded: true }));
+  await waitFor(
+    actor,
+    (snapshot) => snapshot.context.received.some((event) => event.type === 'audio.finished'),
+    { timeout: 1000 },
+  );
+  expect(actor.getSnapshot().context.received).toContainEqual({ type: 'audio.finished' });
+  actor.stop();
+});
+
+test('activates Android lock screen controls for an outside start only once and never on iOS', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+
+  setPlatform('android');
+  const android = createHarness(audioLogic, makeInput(uri, { title: 'Dune' }));
+  android.start();
+  const androidPlayer = lastPlayer();
+  const androidChild = audioChild(android);
+  expect(androidPlayer.lockScreenCalls).toEqual([]);
+
+  androidPlayer.emit(makeStatus({ playing: true }));
+  await waitFor(android, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  expect(android.getSnapshot().context.events).toEqual([{ type: 'audio.resumedFromNotification' }]);
+  expect(androidPlayer.lockScreenCalls).toEqual([
+    {
+      active: true,
+      metadata: { title: 'Dune' },
+      options: { isLiveStream: true, showSeekBackward: false, showSeekForward: false },
+    },
+  ]);
+
+  androidChild.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(androidPlayer.playCalls).toBe(1);
+  });
+  expect(androidPlayer.lockScreenCalls).toHaveLength(1);
+  android.stop();
+
+  setPlatform('ios');
+  const ios = createHarness(audioLogic, makeInput(uri, { title: 'Dune' }));
+  ios.start();
+  const iosPlayer = lastPlayer();
+  const iosChild = audioChild(ios);
+  iosPlayer.emit(makeStatus({ playing: true }));
+  await waitFor(ios, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  expect(ios.getSnapshot().context.events).toEqual([{ type: 'audio.started' }]);
+  iosChild.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(iosPlayer.playCalls).toBe(1);
+  });
+  expect(iosPlayer.lockScreenCalls).toEqual([]);
+  ios.stop();
+});
+
+test('keeps the outside start and retries lock screen activation on the next play when activation throws', async () => {
+  setPlatform('android');
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { title: 'Dune' }));
+  actor.start();
+  const player = lastPlayer();
+  const child = audioChild(actor);
+  let attempts = 0;
+  player.lockScreenHandler = () => {
+    attempts += 1;
+    if (attempts === 1) {
+      throw new Error('startService refused');
+    }
+  };
+
+  expect(() => {
+    player.emit(makeStatus({ playing: true }));
+  }).not.toThrow();
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.events).toEqual([{ type: 'audio.resumedFromNotification' }]);
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  expect(attempts).toBe(2);
+  expect(player.lockScreenCalls).toHaveLength(2);
+  actor.stop();
+});
+
+test('sends only audio.loaded when the start jump ends without a usable duration', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { startPosition: 20 }));
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ currentTime: 0, duration: 0, isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.received.length === 1, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.received).toEqual([{ type: 'audio.loaded' }]);
+  expect(actor.getSnapshot().context.progress).toEqual([]);
+
+  player.emit(makeStatus({ currentTime: 20, duration: 90.8, isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.progress.length === 1, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.progress).toEqual([{ duration: 90, position: 20 }]);
+  actor.stop();
+});
+
+test('sends audio.failed when the start jump is refused', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { startPosition: 30 }));
+  actor.start();
+  const player = lastPlayer();
+  player.seekHandler = () => Promise.reject(new Error('seek refused'));
+
+  player.emit(makeStatus({ currentTime: 0, isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.received.length === 1, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.received).toEqual([{ type: 'audio.failed' }]);
+  expect(actor.getSnapshot().context.progress).toEqual([]);
+  expect(player.playCalls).toBe(0);
+  actor.stop();
+});
+
+test('sends a status error at once during the start jump', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { startPosition: 30 }));
+  actor.start();
+  const player = lastPlayer();
+  const gate = deferred();
+  player.seekHandler = () => gate.promise;
+
+  player.emit(makeStatus({ currentTime: 0, isLoaded: true }));
+  await vi.waitFor(() => {
+    expect(player.seekCalls).toEqual([30]);
+  });
+  player.emit(makeStatus({ error: 'Unable to decode' }));
+  await waitFor(actor, (snapshot) => snapshot.context.received.length === 1, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.received).toEqual([{ type: 'audio.failed' }]);
+
+  gate.resolve();
+  await settle();
+  expect(actor.getSnapshot().context.received).toEqual([{ type: 'audio.failed' }]);
+  actor.stop();
+});
+
+test('sends nothing when stopped during the start jump', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { startPosition: 30 }));
+  actor.start();
+  const player = lastPlayer();
+  const gate = deferred();
+  player.seekHandler = () => gate.promise;
+
+  player.emit(makeStatus({ currentTime: 0, isLoaded: true }));
+  await vi.waitFor(() => {
+    expect(player.seekCalls).toEqual([30]);
+  });
+  actor.stop();
+  gate.resolve();
+  await settle();
+  expect(actor.getSnapshot().context.received).toEqual([]);
+});
+
+test('loads at once without seeking when the start position is zero', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri));
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ currentTime: 0, duration: 100, isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.received.length === 2, {
+    timeout: 1000,
+  });
+  expect(actor.getSnapshot().context.received).toEqual([
+    { type: 'audio.loaded' },
+    { duration: 100, position: 0, type: 'audio.progress' },
+  ]);
+  expect(player.seekCalls).toEqual([]);
+  expect(player.playCalls).toBe(0);
+  actor.stop();
+});
+
+test('uses exact tolerances for every seek', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { startPosition: 15 }));
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ currentTime: 0, duration: 100, isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.received.length === 2, {
+    timeout: 1000,
+  });
+
+  audioChild(actor).send({ position: 42.5, type: 'audio.seek' });
+  await waitFor(actor, (snapshot) => snapshot.context.received.length === 3, {
+    timeout: 1000,
+  });
+  expect(player.seekCalls).toEqual([15, 42.5]);
+  expect(player.seekTolerances).toEqual([
+    [0, 0],
+    [0, 0],
+  ]);
+  actor.stop();
 });
