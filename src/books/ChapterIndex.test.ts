@@ -1,4 +1,5 @@
 import { expect, test } from 'vite-plus/test';
+import { testBook } from '../tests/testBook.ts';
 import type { Book } from './Book.ts';
 import {
   chapterAt,
@@ -12,12 +13,12 @@ import {
 const firstChapter = { name: 'One', uri: 'file:///documents/books/book0001/001.mp3' };
 const secondChapter = { name: 'Two', uri: 'file:///documents/books/book0001/002.mp3' };
 
-const book: Book = {
+const book: Book = testBook({
   chapters: [firstChapter, secondChapter],
   coverUri: null,
   id: 'book0001',
   title: 'Dune',
-};
+});
 
 function requireIndex(value: ChapterIndex | null): ChapterIndex {
   if (value === null) {

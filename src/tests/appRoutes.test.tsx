@@ -6,6 +6,7 @@ import ChaptersRoute from '../app/book/[bookId]/index.tsx';
 import Index from '../app/index.tsx';
 import PlayerRoute from '../app/player.tsx';
 import type { Book } from '../books/Book.ts';
+import type { BookId } from '../books/BookId.ts';
 import type { FolderPickResult, PickedAudioFolder } from '../library/PickedFolder.ts';
 import { audio } from '../platform/audioPlayer.ts';
 import type { AudioCommand, AudioInput } from '../player/audioProtocol.ts';
@@ -25,17 +26,17 @@ const routerMock = vi.hoisted(() => ({
 }));
 
 const searchParams = vi.hoisted(() => {
-  const current: Record<string, string> = {};
+  const current: Record<string, string | Array<string>> = {};
   return { current };
 });
 
 const storageState = vi.hoisted(() => {
   const books: Array<Book> = [];
-  const calls: Array<string> = [];
+  const calls: Array<BookId | null> = [];
   return {
     books,
     calls,
-    loadBook: async (_bookId: string): Promise<Book | null> => null,
+    loadBook: async (_bookId: BookId): Promise<Book | null> => null,
   };
 });
 
@@ -64,10 +65,10 @@ vi.mock('../platform/bookStorage.ts', async () => {
         throw new Error('not used');
       },
     }),
-    loadBook: createAsyncLogicMock<Book | null, { bookId: string }>({
+    loadBook: createAsyncLogicMock<Book | null, { bookId: BookId | null }>({
       run: async ({ input }) => {
         storageState.calls.push(input.bookId);
-        return storageState.loadBook(input.bookId);
+        return input.bookId === null ? null : storageState.loadBook(input.bookId);
       },
     }),
     loadBooks: createAsyncLogicMock<ReadonlyArray<Book>, void>({
@@ -184,6 +185,26 @@ test('tapping a chapter starts it in the player and opens the player route with 
     ]);
   });
 });
+
+const missingRouteParams: ReadonlyArray<readonly [string, Record<string, string | Array<string>>]> =
+  [
+    ['missing', {}],
+    ['a list', { bookId: ['evenings'] }],
+    ['invalid text', { bookId: 'not a book id' }],
+  ];
+
+test.each(missingRouteParams)(
+  'shows book missing when the route parameter is %s',
+  async (_name, params) => {
+    searchParams.current = params;
+    const screen = renderScreenWithPlayer(<ChaptersRoute />);
+
+    await screen.findByText('This book is no longer in the app.');
+    expect(screen.getByRole('alert').textContent).toBe('This book is no longer in the app.');
+    expect(screen.queryByText(book.title)).toBeNull();
+    expect(storageState.calls).toEqual([null]);
+  },
+);
 
 test('the resume bar shows the cover of the playing book, not of the open book', async () => {
   const pageBook = testBook({ ...book, coverUri: 'file:///covers/evenings.jpg' });

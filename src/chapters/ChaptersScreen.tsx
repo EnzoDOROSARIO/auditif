@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Book } from '../books/Book.ts';
+import type { BookId } from '../books/BookId.ts';
 import { resumeBarMaxHeight } from '../player/resumeBarMaxHeight.ts';
 import { AlertMessage } from '../ui/AlertMessage.tsx';
 import { BookCover } from '../ui/BookCover.tsx';
@@ -16,7 +17,7 @@ import type { ChaptersMachine } from './chaptersMachine.ts';
 const resumeBarClearance = 16;
 
 type ChaptersScreenProps = {
-  readonly bookId: string;
+  readonly bookId: BookId | null;
   readonly machine: ChaptersMachine;
   readonly onBack: () => void;
   readonly onOpenChapter: (book: Book, chapterIndex: number) => void;

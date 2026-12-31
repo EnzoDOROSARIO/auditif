@@ -1,6 +1,7 @@
 import { IntlVariations, setupFbtee } from 'fbtee';
 import { afterEach, expect, test } from 'vite-plus/test';
 import { renderScreen } from '../tests/renderScreen.tsx';
+import { fileUri } from '../tests/testBook.ts';
 import catalogs from '../translations/catalogs.json' with { type: 'json' };
 import { ResumeBar } from './ResumeBar.tsx';
 
@@ -26,7 +27,7 @@ function renderBar({
   const screen = renderScreen(
     <ResumeBar
       chapterName={chapterName}
-      coverUri={coverUri}
+      coverUri={coverUri === null ? null : fileUri(coverUri)}
       onClose={() => calls.push('close')}
       onOpenPlayer={() => calls.push('open')}
       onPause={() => calls.push('pause')}

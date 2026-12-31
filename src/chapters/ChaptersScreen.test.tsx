@@ -4,9 +4,10 @@ import { Text } from 'react-native';
 import { expect, test } from 'vite-plus/test';
 import { createAsyncLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import type { BookId } from '../books/BookId.ts';
 import { at } from '../tests/at.ts';
 import { renderScreen } from '../tests/renderScreen.tsx';
-import { testBook } from '../tests/testBook.ts';
+import { bookId as toBookId, fileUri, testBook } from '../tests/testBook.ts';
 import { chaptersMachine } from './chaptersMachine.ts';
 import { ChaptersScreen } from './ChaptersScreen.tsx';
 
@@ -49,8 +50,8 @@ function deferred<T>() {
 }
 
 type RenderChaptersOptions = {
-  readonly bookId?: string;
-  readonly loadBook?: (bookId: string) => Promise<Book | null>;
+  readonly bookId?: BookId | null;
+  readonly loadBook?: (bookId: BookId | null) => Promise<Book | null>;
   readonly onBack?: () => void;
   readonly resumeBar?: ReactNode;
 };
@@ -61,9 +62,9 @@ function renderChapters({
   onBack = () => {},
   resumeBar = null,
 }: RenderChaptersOptions = {}) {
-  const calls: Array<string> = [];
+  const calls: Array<BookId | null> = [];
   const openedChapters: Array<{ readonly book: Book; readonly chapterIndex: number }> = [];
-  const logic = createAsyncLogic<Book | null, { bookId: string }>({
+  const logic = createAsyncLogic<Book | null, { bookId: BookId | null }>({
     run: ({ input }) => {
       calls.push(input.bookId);
       return loadBook(input.bookId);
@@ -99,7 +100,9 @@ test('shows the book title and the chapters in their exact order and names', asy
 
 test('shows the book cover and the title', async () => {
   const coverUri = 'file:///covers/quietlibrary.jpg';
-  const screen = renderChapters({ loadBook: async () => ({ ...book, coverUri }) });
+  const screen = renderChapters({
+    loadBook: async () => ({ ...book, coverUri: fileUri(coverUri) }),
+  });
 
   expect(await screen.findByText(book.title)).toBeTruthy();
   expect(screen.getByRole('heading', { name: book.title })).toBeTruthy();
@@ -242,13 +245,14 @@ test('back button calls onBack', async () => {
 });
 
 test('loads the requested book id', async () => {
+  const requestedBookId = toBookId('requestedbookid');
   const screen = renderChapters({
-    bookId: 'requestedbookid',
+    bookId: requestedBookId,
     loadBook: async () => book,
   });
 
   await screen.findByText(book.title);
-  expect(screen.calls).toEqual(['requestedbookid']);
+  expect(screen.calls).toEqual([requestedBookId]);
 });
 
 test('shows the resume bar over the chapter list', async () => {

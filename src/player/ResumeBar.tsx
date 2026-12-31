@@ -1,6 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { fbs } from 'fbtee';
 import { Pressable, Text, View } from 'react-native';
+import type { FileUri } from '../books/FileUri.ts';
 import { BookCover } from '../ui/BookCover.tsx';
 import colors from '../ui/colors.ts';
 import { formatTimeLeft } from './formatTimeLeft.ts';
@@ -8,7 +9,7 @@ import { resumeBarMaxHeight } from './resumeBarMaxHeight.ts';
 
 type ResumeBarProps = {
   readonly chapterName: string;
-  readonly coverUri: string | null;
+  readonly coverUri: FileUri | null;
   readonly onClose: () => void;
   readonly onOpenPlayer: () => void;
   readonly onPause: () => void;

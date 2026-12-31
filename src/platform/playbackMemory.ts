@@ -1,7 +1,7 @@
 import { File, Paths } from 'expo-file-system';
 import { createAsyncLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
-import { bookIdSchema } from '../books/BookId.ts';
+import { bookIdSchema, type BookId } from '../books/BookId.ts';
 import { chapterAt, chapterIndexIn } from '../books/ChapterIndex.ts';
 import type { RestoredPlayback, SavedPlayback } from '../player/savedPlayback.ts';
 import { secondsSchema, type Seconds } from '../player/seconds.ts';
@@ -67,7 +67,7 @@ function loadNewestRecord(): StoredRecord | null {
   return newest;
 }
 
-function samePlayback(left: SavedPlayback | null, right: SavedPlayback | null): boolean {
+function samePlayback(left: RawPlayback | null, right: RawPlayback | null): boolean {
   if (left === null || right === null) {
     return left === right;
   }
@@ -97,7 +97,7 @@ function chapterFileExists(uri: string): boolean {
   }
 }
 
-async function readPlaybackBook(bookId: string): Promise<Book | null> {
+async function readPlaybackBook(bookId: BookId): Promise<Book | null> {
   try {
     return await readStoredBook(bookId);
   } catch {

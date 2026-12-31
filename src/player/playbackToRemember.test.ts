@@ -1,20 +1,21 @@
 import { expect, test } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import { testBook } from '../tests/testBook.ts';
 import type { AudioCommand, AudioInput } from './audioProtocol.ts';
 import { playbackToRemember } from './playbackToRemember.ts';
 import { playerMachine } from './playerMachine.ts';
 import type { RestoredPlayback } from './savedPlayback.ts';
 
-const book: Book = {
+const book: Book = testBook({
   chapters: [
     { name: 'The First Room', uri: 'file:///books/quiet/01.mp3' },
     { name: 'The Last Shelf', uri: 'file:///books/quiet/02.mp3' },
   ],
   coverUri: null,
-  id: 'book-1',
+  id: 'bookone1',
   title: 'The Quiet Library',
-};
+});
 
 const audio = createCallbackLogic<AudioCommand, AudioInput>({
   run: () => {},

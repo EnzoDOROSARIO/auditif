@@ -1,8 +1,10 @@
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, toPromise } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import { bookIdSchema } from '../books/BookId.ts';
 import type { PickedAudioFolder } from '../library/PickedFolder.ts';
 import { fakeFileSystem as fs } from '../tests/fakeFileSystem.ts';
+import { fileUri } from '../tests/testBook.ts';
 import { importFolder, loadBook, loadBooks } from './bookStorage.ts';
 
 const tagReader = vi.hoisted(() => ({
@@ -42,8 +44,9 @@ async function loadAll(): Promise<ReadonlyArray<Book>> {
   return result;
 }
 
-async function loadOne(bookId: string): Promise<Book | null> {
-  const actor = createActor(loadBook, { input: { bookId } });
+async function loadOne(value: string): Promise<Book | null> {
+  const parsed = bookIdSchema.safeParse(value);
+  const actor = createActor(loadBook, { input: { bookId: parsed.success ? parsed.data : null } });
   const result = toPromise(actor);
   actor.start();
   return result;
@@ -64,8 +67,8 @@ function deferred() {
 
 const duneFolder: PickedAudioFolder = {
   audioFiles: [
-    { name: 'Chapter 2.m4a', uri: 'file:///picked/Chapter 2.m4a' },
-    { name: 'Chapter 10.mp3', uri: 'file:///picked/Chapter 10.mp3' },
+    { name: 'Chapter 2.m4a', uri: fileUri('file:///picked/Chapter 2.m4a') },
+    { name: 'Chapter 10.mp3', uri: fileUri('file:///picked/Chapter 10.mp3') },
   ],
   title: 'Dune',
 };
@@ -108,9 +111,9 @@ test('keeps chapter names exactly and only removes their audio extension', async
 
   const imported = await importBook({
     audioFiles: [
-      { name: '03 - Chapitre 1.mp3', uri: 'file:///picked/03 - Chapitre 1.mp3' },
-      { name: 'Part 1.5 (live).M4B', uri: 'file:///picked/Part 1.5 (live).M4B' },
-      { name: ' 04  Intro (final) .m4a', uri: 'file:///picked/ 04  Intro (final) .m4a' },
+      { name: '03 - Chapitre 1.mp3', uri: fileUri('file:///picked/03 - Chapitre 1.mp3') },
+      { name: 'Part 1.5 (live).M4B', uri: fileUri('file:///picked/Part 1.5 (live).M4B') },
+      { name: ' 04  Intro (final) .m4a', uri: fileUri('file:///picked/ 04  Intro (final) .m4a') },
     ],
     title: 'Dune',
   });
@@ -127,7 +130,7 @@ test('keeps chapter names exactly and only removes their audio extension', async
 test('rebuilds chapter addresses from the new document address', async () => {
   fs.addFile('file:///picked/01.mp3', 'one');
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
 
@@ -156,8 +159,8 @@ test('uses the album tag of the first mp3 copy as the book title', async () => {
 
   const imported = await importBook({
     audioFiles: [
-      { name: '01.mp3', uri: 'file:///picked/01.mp3' },
-      { name: '02.mp3', uri: 'file:///picked/02.mp3' },
+      { name: '01.mp3', uri: fileUri('file:///picked/01.mp3') },
+      { name: '02.mp3', uri: fileUri('file:///picked/02.mp3') },
     ],
     title: 'Folder Name',
   });
@@ -182,7 +185,7 @@ test('reads the album tag when the first mp3 extension is uppercase', async () =
   tagReader.readMp3AlbumTag.mockResolvedValue('Upper Album');
 
   const imported = await importBook({
-    audioFiles: [{ name: 'One.MP3', uri: 'file:///picked/One.MP3' }],
+    audioFiles: [{ name: 'One.MP3', uri: fileUri('file:///picked/One.MP3') }],
     title: 'Folder Name',
   });
 
@@ -200,7 +203,7 @@ test('keeps the folder title when the first mp3 has no album tag', async () => {
   tagReader.readMp3AlbumTag.mockResolvedValue(null);
 
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
 
@@ -217,7 +220,7 @@ test('keeps the folder title and closes the handle when the tag reader throws', 
   });
 
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
 
@@ -239,7 +242,7 @@ test('keeps the folder title and imports when opening the copy throws', async ()
   };
 
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
 
@@ -258,8 +261,8 @@ test('does not open a copy when the first file is not an mp3', async () => {
 
   const imported = await importBook({
     audioFiles: [
-      { name: 'Part 1.m4a', uri: 'file:///picked/Part 1.m4a' },
-      { name: 'Part 2.mp3', uri: 'file:///picked/Part 2.mp3' },
+      { name: 'Part 1.m4a', uri: fileUri('file:///picked/Part 1.m4a') },
+      { name: 'Part 2.mp3', uri: fileUri('file:///picked/Part 2.mp3') },
     ],
     title: 'Dune',
   });
@@ -283,8 +286,8 @@ test('deletes the book folder when the second copy fails', async () => {
   const actor = createActor(importFolder, {
     input: {
       audioFiles: [
-        { name: '01.mp3', uri: 'file:///picked/01.mp3' },
-        { name: '02.mp3', uri: 'file:///picked/02.mp3' },
+        { name: '01.mp3', uri: fileUri('file:///picked/01.mp3') },
+        { name: '02.mp3', uri: fileUri('file:///picked/02.mp3') },
       ],
       title: 'Dune',
     },
@@ -307,7 +310,7 @@ test('deletes the book folder when stopped during a copy', async () => {
 
   const actor = createActor(importFolder, {
     input: {
-      audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+      audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
       title: 'Dune',
     },
   });
@@ -328,7 +331,7 @@ test('deletes the book folder when stopped during a copy', async () => {
 test('still loads other books when deleting an unfinished folder fails', async () => {
   fs.addFile('file:///picked/01.mp3', 'one');
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
   fs.addDirectory('file:///documents/books/unfinished');
@@ -342,7 +345,7 @@ test('still loads other books when deleting an unfinished folder fails', async (
 test('removes unfinished folders without book.json while loading', async () => {
   fs.addFile('file:///picked/01.mp3', 'one');
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
   fs.addDirectory('file:///documents/books/unfinished');
@@ -356,7 +359,7 @@ test('removes unfinished folders without book.json while loading', async () => {
 test('leaves out books with a broken or unreadable book.json and keeps their files', async () => {
   fs.addFile('file:///picked/01.mp3', 'one');
   const valid = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
   fs.addDirectory('file:///documents/books/broken01');
@@ -383,7 +386,7 @@ test('leaves out books with a broken or unreadable book.json and keeps their fil
 test('leaves out a book with the old manifest shape, keeps its files, and returns null', async () => {
   fs.addFile('file:///picked/01.mp3', 'one');
   const valid = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
   fs.addDirectory('file:///documents/books/oldshape');
@@ -402,11 +405,11 @@ test('leaves out a book with the old manifest shape, keeps its files, and return
 test('sorts books by title in natural order', async () => {
   fs.addFile('file:///picked/01.mp3', 'one');
   await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Book 10',
   });
   await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Book 2',
   });
 
@@ -471,7 +474,7 @@ test('imports a book with a cover picture from its first mp3', async () => {
   coverReader.readMp3CoverPicture.mockResolvedValue(jpegPicture);
 
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
 
@@ -489,7 +492,7 @@ test('imports a book without a picture and looks again at each load', async () =
   fs.addFile('file:///picked/01.mp3', 'audio');
 
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
 
@@ -505,7 +508,7 @@ test('ignores a picture lying in the picked folder', async () => {
   fs.addFile('file:///picked/folder.jpg', 'not a cover');
 
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
 
@@ -546,7 +549,7 @@ test('still gives the book when writing its cover fails, then retries at the nex
   fs.state.writeFails = (uri) => uri.endsWith('/cover.tmp');
 
   const imported = await importBook({
-    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    audioFiles: [{ name: '01.mp3', uri: fileUri('file:///picked/01.mp3') }],
     title: 'Dune',
   });
 
@@ -762,4 +765,27 @@ test('keeps a folder whose name is not a book id when it has a manifest, but doe
   expect(fs.hasDirectory('file:///documents/books/Not a book')).toBe(true);
   expect(fs.hasFile('file:///documents/books/Not a book/book.json')).toBe(true);
   expect(fs.hasDirectory('file:///documents/books/no manifest')).toBe(false);
+});
+
+test('skips a book that throws while it is read or built and keeps the other books', async () => {
+  const validBook = storeBookWithoutCover('valid004', '001.mp3', 'Valid');
+  fs.addDirectory('file:///documents/books/bad%ZZbook');
+  fs.addFile(
+    'file:///documents/books/bad%ZZbook/book.json',
+    '{"chapters":[{"fileName":"001.mp3","name":"01"}],"title":"Broken name"}',
+  );
+  fs.addFile('file:///documents/books/bad%ZZbook/001.mp3', 'audio');
+
+  const loaded = await loadAll();
+
+  expect(loaded).toEqual([
+    {
+      chapters: [{ name: 'First Chapter', uri: `${validBook}/001.mp3` }],
+      coverUri: null,
+      id: 'valid004',
+      title: 'Valid',
+    },
+  ]);
+  expect(fs.hasDirectory('file:///documents/books/bad%ZZbook')).toBe(true);
+  expect(fs.hasFile('file:///documents/books/bad%ZZbook/001.mp3')).toBe(true);
 });

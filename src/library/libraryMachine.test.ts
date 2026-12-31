@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test';
 import { createActor, createAsyncLogic, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { at } from '../tests/at.ts';
-import { testBook } from '../tests/testBook.ts';
+import { fileUri, testBook } from '../tests/testBook.ts';
 import { libraryMachine } from './libraryMachine.ts';
 import type { FolderPickResult, PickedAudioFolder } from './PickedFolder.ts';
 
@@ -14,7 +14,7 @@ const makeBook = (id: string, title: string): Book =>
   });
 
 const makeFolder = (title: string): PickedAudioFolder => ({
-  audioFiles: [{ name: 'chapter-1.mp3', uri: 'file:///chapter-1.mp3' }],
+  audioFiles: [{ name: 'chapter-1.mp3', uri: fileUri('file:///chapter-1.mp3') }],
   title,
 });
 

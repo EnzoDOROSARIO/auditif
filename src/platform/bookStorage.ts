@@ -2,6 +2,7 @@ import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-sys
 import { createAsyncLogic } from 'xstate';
 import type { Book, Chapter } from '../books/Book.ts';
 import { bookIdSchema, type BookId } from '../books/BookId.ts';
+import { fileUriSchema, type FileUri } from '../books/FileUri.ts';
 import { sortInListeningOrder, stripAudioExtension } from '../books/listeningOrder.ts';
 import { readMp3AlbumTag } from '../books/mp3AlbumTag.ts';
 import { readMp3CoverPicture } from '../books/mp3CoverPicture.ts';
@@ -13,7 +14,7 @@ const manifestName = 'book.json';
 const coverFileNames = ['cover.jpg', 'cover.png'] as const;
 const coverTempName = 'cover.tmp';
 
-const pendingCoverReads = new Map<string, Promise<string | null>>();
+const pendingCoverReads = new Map<BookId, Promise<FileUri | null>>();
 
 const storedChapterSchema = z.object({
   fileName: z.string(),
@@ -66,12 +67,12 @@ function parseManifest(text: string): Manifest | null {
   return parsed.success ? parsed.data : null;
 }
 
-function buildBook(bookId: BookId, manifest: Manifest, coverUri: string | null): Book {
+function buildBook(bookId: BookId, manifest: Manifest, coverUri: FileUri | null): Book {
   const directory = getBookDirectory(bookId);
   const [first, ...rest] = manifest.chapters;
   const makeChapter = (chapter: StoredChapter): Chapter => ({
     name: chapter.name,
-    uri: new File(directory, chapter.fileName).uri,
+    uri: fileUriSchema.parse(new File(directory, chapter.fileName).uri),
   });
 
   return {
@@ -127,12 +128,12 @@ async function readMp3FromFile<T>(
   }
 }
 
-function existingCoverUri(directory: Directory): string | null {
+function existingCoverUri(directory: Directory): FileUri | null {
   for (const fileName of coverFileNames) {
     try {
       const file = new File(directory, fileName);
       if (file.exists) {
-        return file.uri;
+        return fileUriSchema.parse(file.uri);
       }
     } catch {
       return null;
@@ -144,7 +145,7 @@ function existingCoverUri(directory: Directory): string | null {
 async function writeCoverFile(
   bookId: BookId,
   firstChapterFileName: string,
-): Promise<string | null> {
+): Promise<FileUri | null> {
   if (extensionOf(firstChapterFileName).toLowerCase() !== '.mp3') {
     return null;
   }
@@ -164,7 +165,7 @@ async function writeCoverFile(
     }
     await temporaryFile.write(picture.bytes);
     await temporaryFile.move(finalFile, { overwrite: true });
-    return finalFile.uri;
+    return fileUriSchema.parse(finalFile.uri);
   } catch {
     try {
       if (temporaryFile.exists) {
@@ -177,7 +178,7 @@ async function writeCoverFile(
   }
 }
 
-function coverUriForBook(bookId: BookId, firstChapterFileName: string): Promise<string | null> {
+function coverUriForBook(bookId: BookId, firstChapterFileName: string): Promise<FileUri | null> {
   const directory = getBookDirectory(bookId);
   const existing = existingCoverUri(directory);
   if (existing !== null) {
@@ -260,22 +261,25 @@ export const loadBooks = createAsyncLogic<ReadonlyArray<Book>, void>({
       if (!('list' in entry)) {
         continue;
       }
+      try {
+        const manifestFile = new File(entry, manifestName);
+        if (!manifestFile.exists) {
+          deleteDirectoryQuietly(entry);
+          continue;
+        }
 
-      const manifestFile = new File(entry, manifestName);
-      if (!manifestFile.exists) {
-        deleteDirectoryQuietly(entry);
+        const bookId = bookIdSchema.safeParse(entry.name);
+        if (!bookId.success) {
+          continue;
+        }
+
+        const manifest = await readManifest(manifestFile);
+        if (manifest) {
+          const coverUri = await coverUriForBook(bookId.data, manifest.chapters[0].fileName);
+          books.push(buildBook(bookId.data, manifest, coverUri));
+        }
+      } catch {
         continue;
-      }
-
-      const bookId = bookIdSchema.safeParse(entry.name);
-      if (!bookId.success) {
-        continue;
-      }
-
-      const manifest = await readManifest(manifestFile);
-      if (manifest) {
-        const coverUri = await coverUriForBook(bookId.data, manifest.chapters[0].fileName);
-        books.push(buildBook(bookId.data, manifest, coverUri));
       }
     }
 
@@ -285,14 +289,8 @@ export const loadBooks = createAsyncLogic<ReadonlyArray<Book>, void>({
   },
 });
 
-export async function readStoredBook(bookId: string): Promise<Book | null> {
-  const parsedBookId = bookIdSchema.safeParse(bookId);
-  if (!parsedBookId.success) {
-    return null;
-  }
-  const validBookId = parsedBookId.data;
-
-  const directory = getBookDirectory(validBookId);
+export async function readStoredBook(bookId: BookId): Promise<Book | null> {
+  const directory = getBookDirectory(bookId);
   if (!directory.exists) {
     return null;
   }
@@ -306,10 +304,10 @@ export async function readStoredBook(bookId: string): Promise<Book | null> {
   if (manifest === null) {
     return null;
   }
-  const coverUri = await coverUriForBook(validBookId, manifest.chapters[0].fileName);
-  return buildBook(validBookId, manifest, coverUri);
+  const coverUri = await coverUriForBook(bookId, manifest.chapters[0].fileName);
+  return buildBook(bookId, manifest, coverUri);
 }
 
-export const loadBook = createAsyncLogic<Book | null, { bookId: string }>({
-  run: ({ input }) => readStoredBook(input.bookId),
+export const loadBook = createAsyncLogic<Book | null, { bookId: BookId | null }>({
+  run: async ({ input }) => (input.bookId === null ? null : readStoredBook(input.bookId)),
 });

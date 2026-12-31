@@ -1,7 +1,8 @@
 import type { Book } from '../books/Book.ts';
+import type { BookId } from '../books/BookId.ts';
 
 export type SavedPlayback = {
-  readonly bookId: string;
+  readonly bookId: BookId;
   readonly chapterIndex: number;
   readonly duration: number | null;
   readonly position: number;

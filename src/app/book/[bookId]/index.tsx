@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { bookIdSchema } from '../../../books/BookId.ts';
 import { chaptersMachine } from '../../../chapters/chaptersMachine.ts';
 import { ChaptersScreen } from '../../../chapters/ChaptersScreen.tsx';
 import { loadBook } from '../../../platform/bookStorage.ts';
@@ -9,7 +10,9 @@ const machine = chaptersMachine.provide({ actors: { loadBook } });
 const singular = () => 'player';
 
 export default function ChaptersRoute() {
-  const { bookId } = useLocalSearchParams<{ bookId: string }>();
+  const params = useLocalSearchParams();
+  const parsedBookId = bookIdSchema.safeParse(params['bookId']);
+  const bookId = parsedBookId.success ? parsedBookId.data : null;
   const router = useRouter();
   const player = PlayerContext.useActorRef();
   const resumeBar = useResumeBar();

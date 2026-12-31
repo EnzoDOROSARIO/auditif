@@ -1,11 +1,12 @@
 import { Pressable, ScrollView, Text } from 'react-native';
 import type { Book } from '../books/Book.ts';
+import type { BookId } from '../books/BookId.ts';
 import { BookCover } from '../ui/BookCover.tsx';
 
 type LibraryBookListProps = {
   readonly books: ReadonlyArray<Book>;
   readonly contentPaddingBottom: number;
-  readonly onOpenBook: (bookId: string) => void;
+  readonly onOpenBook: (bookId: BookId) => void;
 };
 
 export function LibraryBookList({ books, contentPaddingBottom, onOpenBook }: LibraryBookListProps) {

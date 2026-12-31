@@ -1,18 +1,18 @@
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, toPromise } from 'xstate';
-import type { Book } from '../books/Book.ts';
 import type { RestoredPlayback, SavedPlayback } from '../player/savedPlayback.ts';
 import { fakeFileSystem as fs } from '../tests/fakeFileSystem.ts';
+import { bookId as toBookId, testBook } from '../tests/testBook.ts';
 
 vi.mock('expo-file-system', async () => {
   const { fakeFileSystem } = await import('../tests/fakeFileSystem.ts');
   return fakeFileSystem.module;
 });
 
-const bookId = 'book0001';
+const bookId = toBookId('book0001');
 const bookUri = `file:///documents/books/${bookId}`;
 
-const savedBook: Book = {
+const savedBook = testBook({
   chapters: [
     { name: 'Chapter 1', uri: `${bookUri}/001.m4a` },
     { name: 'Chapter 2', uri: `${bookUri}/002.m4a` },
@@ -20,7 +20,7 @@ const savedBook: Book = {
   coverUri: null,
   id: bookId,
   title: 'Tidewater',
-};
+});
 
 const savedPlayback: SavedPlayback = {
   bookId,

@@ -2,11 +2,12 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useActor } from '@xstate/react';
 import { Image, View } from 'react-native';
 import { setup, types } from 'xstate';
+import type { FileUri } from '../books/FileUri.ts';
 import colors from './colors.ts';
 
 type BookCoverProps = {
   readonly className?: string;
-  readonly uri: string | null;
+  readonly uri: FileUri | null;
 };
 
 const coverTileMachine = setup({

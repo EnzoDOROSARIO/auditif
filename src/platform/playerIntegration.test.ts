@@ -14,7 +14,7 @@ import { createActor, createAsyncLogic, toPromise, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { playerMachine } from '../player/playerMachine.ts';
 import type { RestoredPlayback } from '../player/savedPlayback.ts';
-import { chapterOf } from '../tests/testBook.ts';
+import { bookId as toBookId, chapterOf, fileUri } from '../tests/testBook.ts';
 import { audio } from './audioPlayer.ts';
 import { importFolder, loadBook } from './bookStorage.ts';
 
@@ -361,7 +361,7 @@ const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
   run: async () => null,
 });
 const machine = playerMachine.provide({ actors: { audio, restorePlayback } });
-const bookId = 'book0001';
+const bookId = toBookId('book0001');
 const bookDirectory = `file:///documents/books/${bookId}`;
 const firstUri = `${bookDirectory}/001.mp3`;
 const secondUri = `${bookDirectory}/002.mp3`;
@@ -741,9 +741,9 @@ test('imports a tagged MP3 folder and plays from the second chapter through the 
   const importActor = createActor(importFolder, {
     input: {
       audioFiles: [
-        { name: '01 - First.mp3', uri: 'file:///picked/01 - First.mp3' },
-        { name: '02 - Second.mp3', uri: 'file:///picked/02 - Second.mp3' },
-        { name: '03 - Third.mp3', uri: 'file:///picked/03 - Third.mp3' },
+        { name: '01 - First.mp3', uri: fileUri('file:///picked/01 - First.mp3') },
+        { name: '02 - Second.mp3', uri: fileUri('file:///picked/02 - Second.mp3') },
+        { name: '03 - Third.mp3', uri: fileUri('file:///picked/03 - Third.mp3') },
       ],
       title: 'Picked Folder',
     },

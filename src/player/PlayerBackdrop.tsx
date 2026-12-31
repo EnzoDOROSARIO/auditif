@@ -1,9 +1,10 @@
 import { Image, View } from 'react-native';
 import { useSafeAreaFrame } from 'react-native-safe-area-context';
+import type { FileUri } from '../books/FileUri.ts';
 import colors from '../ui/colors.ts';
 
 type PlayerBackdropProps = {
-  readonly coverUri: string | null;
+  readonly coverUri: FileUri | null;
 };
 
 const SAMPLE_WIDTH = 24;

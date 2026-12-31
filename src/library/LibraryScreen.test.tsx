@@ -6,7 +6,7 @@ import { createAsyncLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { at } from '../tests/at.ts';
 import { renderScreen } from '../tests/renderScreen.tsx';
-import { testBook } from '../tests/testBook.ts';
+import { fileUri, testBook } from '../tests/testBook.ts';
 import { libraryMachine } from './libraryMachine.ts';
 import { LibraryScreen } from './LibraryScreen.tsx';
 import type { FolderPickResult, PickedAudioFolder } from './PickedFolder.ts';
@@ -26,7 +26,7 @@ const makeBook = (id: string, title: string, coverUri: string | null = null): Bo
   });
 
 const makeFolder = (title: string): PickedAudioFolder => ({
-  audioFiles: [{ name: 'chapter-1.mp3', uri: 'file:///chapter-1.mp3' }],
+  audioFiles: [{ name: 'chapter-1.mp3', uri: fileUri('file:///chapter-1.mp3') }],
   title,
 });
 

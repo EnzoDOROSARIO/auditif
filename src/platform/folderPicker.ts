@@ -1,6 +1,7 @@
 import { Directory } from 'expo-file-system';
 import { fbs } from 'fbtee';
 import { createAsyncLogic } from 'xstate';
+import { fileUriSchema } from '../books/FileUri.ts';
 import { isAudioFileName, sortInListeningOrder } from '../books/listeningOrder.ts';
 import type { FolderPickResult, PickedAudioFile } from '../library/PickedFolder.ts';
 
@@ -60,7 +61,7 @@ function readAudioFiles(directory: Directory): Array<PickedAudioFile> {
     }
     const name = displayNames?.[index] ?? entry.name;
     if (isAudioFileName(name)) {
-      audioFiles.push({ name, uri: entry.uri });
+      audioFiles.push({ name, uri: fileUriSchema.parse(entry.uri) });
     }
   }
 

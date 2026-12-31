@@ -1,9 +1,10 @@
 import { createAsyncLogic, setup, types } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import type { BookId } from '../books/BookId.ts';
 
 type NoPayload = Record<never, never>;
 
-const loadBook = createAsyncLogic<Book | null, { bookId: string }>({
+const loadBook = createAsyncLogic<Book | null, { bookId: BookId | null }>({
   run: async () => {
     throw new Error('not provided');
   },
@@ -12,11 +13,11 @@ const loadBook = createAsyncLogic<Book | null, { bookId: string }>({
 export const chaptersMachine = setup({
   actors: { loadBook },
   schemas: {
-    context: types<{ book: Book | null; bookId: string }>(),
+    context: types<{ book: Book | null; bookId: BookId | null }>(),
     events: {
       retry: types<NoPayload>(),
     },
-    input: types<{ bookId: string }>(),
+    input: types<{ bookId: BookId | null }>(),
   },
   states: {
     bookFailed: {},

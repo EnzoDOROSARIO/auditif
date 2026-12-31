@@ -4,6 +4,7 @@ import { fbs } from 'fbtee';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { BookId } from '../books/BookId.ts';
 import { resumeBarMaxHeight } from '../player/resumeBarMaxHeight.ts';
 import colors from '../ui/colors.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
@@ -15,7 +16,7 @@ import { LibraryMessageStrip, libraryMessageStripMaxHeight } from './LibraryMess
 
 type LibraryScreenProps = {
   readonly machine: typeof libraryMachine;
-  readonly onOpenBook: (bookId: string) => void;
+  readonly onOpenBook: (bookId: BookId) => void;
   readonly resumeBar: ReactNode;
 };
 
