@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react';
+import { fireEvent, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Text } from 'react-native';
 import { expect, test } from 'vite-plus/test';
@@ -15,9 +15,9 @@ const NO_AUDIO_MESSAGE = 'No audio files directly in this folder.';
 const IMPORT_FAILED_MESSAGE = 'The folder could not be imported. Try again.';
 const LOAD_FAILED_MESSAGE = 'Your books could not be loaded.';
 
-const makeBook = (id: string, title: string): Book => ({
+const makeBook = (id: string, title: string, coverUri: string | null = null): Book => ({
   chapters: [{ name: id, uri: `file:///${id}.mp3` }],
-  coverUri: null,
+  coverUri,
   id,
   title,
 });
@@ -80,7 +80,12 @@ function renderLibrary(actors: Partial<ScreenActors> = {}, resumeBar: ReactNode 
     />,
   );
 
-  return { ...screen, openedBookIds };
+  const importButtons = () => screen.getAllByRole('button', { name: 'Import a folder' });
+  const pressImport = (index: number) => {
+    fireEvent.click(importButtons()[index]);
+  };
+
+  return { ...screen, importButtons, openedBookIds, pressImport };
 }
 
 test('starts empty and shows the no-books guidance only after loading', async () => {
@@ -90,14 +95,18 @@ test('starts empty and shows the no-books guidance only after loading', async ()
   expect(screen.getByText('Auditif')).toBeTruthy();
   expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull();
   expect(screen.queryByText(LOAD_FAILED_MESSAGE)).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Import a folder' })).toBeNull();
+  expect(screen.importButtons()).toHaveLength(1);
+  expect(screen.importButtons()[0].getAttribute('aria-disabled')).toBe('true');
 
   load.resolve([]);
 
   await waitFor(() => {
     expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   });
-  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+  expect(screen.importButtons()).toHaveLength(2);
+  for (const button of screen.importButtons()) {
+    expect(button.getAttribute('aria-disabled')).not.toBe('true');
+  }
 });
 
 test('shows books loaded from a previous start and opens one on tap', async () => {
@@ -109,31 +118,104 @@ test('shows books loaded from a previous start and opens one on tap', async () =
   });
   expect(screen.getByText('Second book')).toBeTruthy();
   expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull();
+  expect(screen.importButtons()).toHaveLength(1);
 
   screen.press('button', 'Second book');
 
   expect(screen.openedBookIds).toEqual(['two']);
 });
 
-test('imports a folder and adds the book to the library', async () => {
+test('shows the cover for a book with one and no picture for a book without', async () => {
+  const screen = renderLibrary({
+    loadBooks: async () => [
+      makeBook('with', 'Book with cover', 'file:///covers/with.jpg'),
+      makeBook('without', 'Book without cover'),
+    ],
+  });
+
+  await screen.findByText('Book with cover');
+  expect(screen.getByText('Book without cover')).toBeTruthy();
+
+  const images = screen.container.querySelectorAll('img');
+  expect(images).toHaveLength(1);
+  expect(images[0].getAttribute('src')).toBe('file:///covers/with.jpg');
+});
+
+test('imports a folder from the middle button and adds the book to the library', async () => {
   const folder = makeFolder('Imported folder');
   const newBook = makeBook('new', 'New audiobook');
+  let pickCalls = 0;
   const screen = renderLibrary({
     importFolder: async () => newBook,
-    pickFolder: async () => ({ folder, kind: 'audioFolder' }),
+    pickFolder: async () => {
+      pickCalls += 1;
+      return { folder, kind: 'audioFolder' };
+    },
   });
 
   await waitFor(() => {
     expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   });
+  expect(screen.importButtons()).toHaveLength(2);
 
-  screen.press('button', 'Import a folder');
+  screen.pressImport(1);
 
   await waitFor(() => {
     expect(screen.getByText('New audiobook')).toBeTruthy();
   });
+  expect(pickCalls).toBe(1);
   expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull();
-  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+  expect(screen.importButtons()).toHaveLength(1);
+  expect(screen.importButtons()[0].getAttribute('aria-disabled')).not.toBe('true');
+});
+
+test('starts the folder picker from the plus button when the library is empty', async () => {
+  let pickCalls = 0;
+  const screen = renderLibrary({
+    loadBooks: async () => [],
+    pickFolder: async () => {
+      pickCalls += 1;
+      return { kind: 'cancelled' };
+    },
+  });
+
+  await waitFor(() => {
+    expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
+  });
+  expect(screen.importButtons()).toHaveLength(2);
+
+  screen.pressImport(0);
+
+  await waitFor(() => {
+    expect(pickCalls).toBe(1);
+  });
+  await waitFor(() => {
+    expect(screen.getByText(CANCELLED_MESSAGE)).toBeTruthy();
+  });
+});
+
+test('starts the folder picker from the plus button when books exist', async () => {
+  let pickCalls = 0;
+  const screen = renderLibrary({
+    loadBooks: async () => [makeBook('one', 'First book')],
+    pickFolder: async () => {
+      pickCalls += 1;
+      return { kind: 'noAudio' };
+    },
+  });
+
+  await screen.findByText('First book');
+  expect(screen.importButtons()).toHaveLength(1);
+
+  screen.pressImport(0);
+
+  await waitFor(() => {
+    expect(pickCalls).toBe(1);
+  });
+  await waitFor(() => {
+    expect(screen.getByText(NO_AUDIO_MESSAGE)).toBeTruthy();
+  });
+  expect(screen.getByText('First book')).toBeTruthy();
 });
 
 test('shows a quiet line when folder selection is cancelled', async () => {
@@ -146,15 +228,17 @@ test('shows a quiet line when folder selection is cancelled', async () => {
     expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   });
 
-  screen.press('button', 'Import a folder');
+  screen.pressImport(1);
 
   await waitFor(() => {
     expect(screen.getByText(CANCELLED_MESSAGE)).toBeTruthy();
   });
-  expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull();
+  expect(screen.getByText(CANCELLED_MESSAGE).getAttribute('aria-live')).toBe('polite');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   expect(screen.queryByText(NO_AUDIO_MESSAGE)).toBeNull();
   expect(screen.queryByText(IMPORT_FAILED_MESSAGE)).toBeNull();
-  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+  expect(screen.importButtons()).toHaveLength(2);
 });
 
 test('keeps the import button and empty guidance while the folder picker is open', async () => {
@@ -170,19 +254,22 @@ test('keeps the import button and empty guidance while the folder picker is open
   await waitFor(() => {
     expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   });
+  expect(screen.importButtons()).toHaveLength(2);
 
-  screen.press('button', 'Import a folder');
+  screen.pressImport(1);
   await waitFor(() => {
     expect(pickCalls).toBe(1);
   });
 
   expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
-  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+  expect(screen.importButtons()).toHaveLength(2);
+  expect(screen.importButtons()[0].getAttribute('aria-disabled')).toBe('true');
 
   pick.resolve({ kind: 'cancelled' });
   await waitFor(() => {
     expect(screen.getByText(CANCELLED_MESSAGE)).toBeTruthy();
   });
+  expect(screen.importButtons()[0].getAttribute('aria-disabled')).not.toBe('true');
 });
 
 test('explains when the picked folder contains no audio', async () => {
@@ -195,14 +282,17 @@ test('explains when the picked folder contains no audio', async () => {
     expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   });
 
-  screen.press('button', 'Import a folder');
+  screen.pressImport(1);
 
   await waitFor(() => {
     expect(screen.getByText(NO_AUDIO_MESSAGE)).toBeTruthy();
   });
+  expect(screen.getByText(NO_AUDIO_MESSAGE).getAttribute('aria-live')).toBe('polite');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   expect(screen.queryByText(CANCELLED_MESSAGE)).toBeNull();
   expect(screen.queryByText(IMPORT_FAILED_MESSAGE)).toBeNull();
-  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+  expect(screen.importButtons()).toHaveLength(2);
 });
 
 test('keeps books visible and clears the failure message after a second import works', async () => {
@@ -226,7 +316,7 @@ test('keeps books visible and clears the failure message after a second import w
     expect(screen.getByText('Existing audiobook')).toBeTruthy();
   });
 
-  screen.press('button', 'Import a folder');
+  screen.pressImport(0);
 
   await waitFor(() => {
     expect(screen.getByText(IMPORT_FAILED_MESSAGE)).toBeTruthy();
@@ -237,7 +327,7 @@ test('keeps books visible and clears the failure message after a second import w
   expect(screen.queryByText(CANCELLED_MESSAGE)).toBeNull();
   expect(screen.queryByText(NO_AUDIO_MESSAGE)).toBeNull();
 
-  screen.press('button', 'Import a folder');
+  screen.pressImport(0);
 
   await waitFor(() => {
     expect(screen.getByText('New audiobook')).toBeTruthy();
@@ -258,14 +348,15 @@ test('shows a failure message when picking the folder fails', async () => {
     expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   });
 
-  screen.press('button', 'Import a folder');
+  screen.pressImport(1);
 
   await waitFor(() => {
     expect(screen.getByText(IMPORT_FAILED_MESSAGE)).toBeTruthy();
   });
-  expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull();
+  expect(screen.getByRole('alert').textContent).toBe(IMPORT_FAILED_MESSAGE);
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   expect(screen.queryByText(CANCELLED_MESSAGE)).toBeNull();
-  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+  expect(screen.importButtons()).toHaveLength(2);
 });
 
 test('offers retry when loading books fails and recovers on retry', async () => {
@@ -286,12 +377,15 @@ test('offers retry when loading books fails and recovers on retry', async () => 
     expect(screen.getByText(LOAD_FAILED_MESSAGE)).toBeTruthy();
   });
   expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Import a folder' })).toBeNull();
+  expect(screen.importButtons()).toHaveLength(1);
+  expect(screen.importButtons()[0].getAttribute('aria-disabled')).toBe('true');
   expect(screen.getByRoleAndName('button', 'Try again')).toBeTruthy();
 
   screen.press('button', 'Try again');
   expect(loadCalls).toBe(2);
   expect(screen.queryByText(LOAD_FAILED_MESSAGE)).toBeNull();
+  expect(screen.importButtons()).toHaveLength(1);
+  expect(screen.importButtons()[0].getAttribute('aria-disabled')).toBe('true');
 
   secondLoad.resolve([book]);
 
@@ -299,23 +393,29 @@ test('offers retry when loading books fails and recovers on retry', async () => 
     expect(screen.getByText('Loaded book')).toBeTruthy();
   });
   expect(screen.queryByText(LOAD_FAILED_MESSAGE)).toBeNull();
-  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+  expect(screen.importButtons()).toHaveLength(1);
+  expect(screen.importButtons()[0].getAttribute('aria-disabled')).not.toBe('true');
 });
 
 test('shows the folder title as a busy status during import and offers no second import', async () => {
   const folder = makeFolder('The Hobbit');
   const importResult = deferred<Book>();
   const newBook = makeBook('hobbit', 'The Hobbit');
+  let pickCalls = 0;
   const screen = renderLibrary({
     importFolder: () => importResult.promise,
-    pickFolder: async () => ({ folder, kind: 'audioFolder' }),
+    pickFolder: async () => {
+      pickCalls += 1;
+      return { folder, kind: 'audioFolder' };
+    },
   });
 
   await waitFor(() => {
     expect(screen.getByText(EMPTY_MESSAGE)).toBeTruthy();
   });
+  expect(screen.importButtons()).toHaveLength(2);
 
-  screen.press('button', 'Import a folder');
+  screen.pressImport(1);
 
   await waitFor(() => {
     expect(screen.getByText('Importing The Hobbit')).toBeTruthy();
@@ -324,8 +424,12 @@ test('shows the folder title as a busy status during import and offers no second
   expect(importing.getAttribute('aria-busy')).toBe('true');
   expect(importing.getAttribute('aria-live')).toBe('polite');
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Import a folder' })).toBeNull();
   expect(screen.queryByText(EMPTY_MESSAGE)).toBeNull();
+  expect(screen.importButtons()).toHaveLength(1);
+  expect(screen.importButtons()[0].getAttribute('aria-disabled')).toBe('true');
+
+  screen.pressImport(0);
+  expect(pickCalls).toBe(1);
 
   importResult.resolve(newBook);
 
@@ -333,24 +437,86 @@ test('shows the folder title as a busy status during import and offers no second
     expect(screen.getByText('The Hobbit')).toBeTruthy();
   });
   expect(screen.queryByText('Importing The Hobbit')).toBeNull();
-  expect(screen.getByRoleAndName('button', 'Import a folder')).toBeTruthy();
+  expect(screen.importButtons()).toHaveLength(1);
+  expect(screen.importButtons()[0].getAttribute('aria-disabled')).not.toBe('true');
 });
 
-test('shows the resume bar below the list and the import button in the normal flow', async () => {
+test('keeps the books reachable beneath the importing message', async () => {
+  const existingBook = makeBook('existing', 'Existing audiobook');
+  const folder = makeFolder('Imported folder');
+  const importResult = deferred<Book>();
+  const screen = renderLibrary({
+    importFolder: () => importResult.promise,
+    loadBooks: async () => [existingBook],
+    pickFolder: async () => ({ folder, kind: 'audioFolder' }),
+  });
+
+  await screen.findByText('Existing audiobook');
+  screen.pressImport(0);
+
+  await waitFor(() => {
+    expect(screen.getByText('Importing Imported folder')).toBeTruthy();
+  });
+  screen.press('button', 'Existing audiobook');
+  expect(screen.openedBookIds).toEqual(['existing']);
+
+  importResult.resolve(makeBook('new', 'New audiobook'));
+  await waitFor(() => {
+    expect(screen.getByText('New audiobook')).toBeTruthy();
+  });
+});
+
+test.each([
+  ['cancelled', 'cancelled', CANCELLED_MESSAGE],
+  ['no audio', 'noAudio', NO_AUDIO_MESSAGE],
+] as const)('keeps the book reachable beneath the %s message', async (_label, kind, message) => {
+  const screen = renderLibrary({
+    loadBooks: async () => [makeBook('existing', 'Existing audiobook')],
+    pickFolder: async () => ({ kind }),
+  });
+
+  await screen.findByText('Existing audiobook');
+  screen.pressImport(0);
+
+  await waitFor(() => {
+    expect(screen.getByText(message)).toBeTruthy();
+  });
+  screen.press('button', 'Existing audiobook');
+  expect(screen.openedBookIds).toEqual(['existing']);
+});
+
+test('keeps the book reachable beneath the import failure message', async () => {
+  const screen = renderLibrary({
+    importFolder: async () => {
+      throw new Error('copy failed');
+    },
+    loadBooks: async () => [makeBook('existing', 'Existing audiobook')],
+    pickFolder: async () => ({ folder: makeFolder('Imported folder'), kind: 'audioFolder' }),
+  });
+
+  await screen.findByText('Existing audiobook');
+  screen.pressImport(0);
+
+  await waitFor(() => {
+    expect(screen.getByText(IMPORT_FAILED_MESSAGE)).toBeTruthy();
+  });
+  screen.press('button', 'Existing audiobook');
+  expect(screen.openedBookIds).toEqual(['existing']);
+});
+
+test('shows the resume bar with the books still reachable', async () => {
   const screen = renderLibrary(
     { loadBooks: async () => [makeBook('one', 'First book')] },
     <Text>Resume the storm</Text>,
   );
 
   await screen.findByText('First book');
-  const importButton = screen.getByRoleAndName('button', 'Import a folder');
-  const bar = screen.getByText('Resume the storm');
-
-  expect(screen.getByRoleAndName('button', 'First book')).toBeTruthy();
-  expect(importButton.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('Resume the storm')).toBeTruthy();
+  screen.press('button', 'First book');
+  expect(screen.openedBookIds).toEqual(['one']);
 });
 
-test('adds nothing extra when there is no resume bar', async () => {
+test('shows no resume bar when none is given', async () => {
   const screen = renderLibrary({ loadBooks: async () => [makeBook('one', 'First book')] });
 
   await screen.findByText('First book');
