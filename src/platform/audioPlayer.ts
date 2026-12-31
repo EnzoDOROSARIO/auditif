@@ -52,6 +52,9 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
       return;
     }
 
+    let currentSpeed = input.speed;
+    player.setPlaybackRate(currentSpeed);
+
     let finished = false;
     let wasPlaying = false;
     let wantsToPlay = false;
@@ -133,6 +136,8 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
 
       if (status.playing && !wasPlaying) {
         wasPlaying = true;
+        // iOS resumes with AVPlayer.play(), which goes back to 1x.
+        player.setPlaybackRate(currentSpeed);
         if (Platform.OS === 'android' && !wantsToPlay) {
           wantsToPlay = true;
           sendBack({ type: 'audio.resumedFromNotification' });
@@ -187,6 +192,9 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
       } else if (command.type === 'audio.pause') {
         wantsToPlay = false;
         player.pause();
+      } else if (command.type === 'audio.setSpeed') {
+        currentSpeed = command.speed;
+        player.setPlaybackRate(currentSpeed);
       } else {
         const position = command.position;
         const notifySeeked = () => {

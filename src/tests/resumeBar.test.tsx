@@ -4,6 +4,7 @@ import type { ComponentType } from 'react';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import type { AudioCommand, AudioEvent, AudioInput } from '../player/audioProtocol.ts';
+import { normalSpeed } from '../player/playbackSpeed.ts';
 import { fakeFileSystem as fs } from './fakeFileSystem.ts';
 import { toAudioEvent, type PlainAudioEvent } from './plainAudioEvent.ts';
 import { singularId } from './singularId.ts';
@@ -392,6 +393,7 @@ test('reopening shows the paused bar without audio.play and opens the audio at t
   expect(audioState.inputs.at(-1)).toEqual({
     artworkUri: null,
     isLastTrack: false,
+    speed: normalSpeed,
     startPosition: 90,
     title: harbor.title,
     uri: chapterUri(harbor, 0),
@@ -485,6 +487,7 @@ test('a chapter of another book replaces the remembered one', async () => {
   expect(audioState.inputs.at(-1)).toEqual({
     artworkUri: null,
     isLastTrack: true,
+    speed: normalSpeed,
     startPosition: 120,
     title: meadow.title,
     uri: chapterUri(meadow, 0),
@@ -510,6 +513,7 @@ test("tapping the bar's own chapter in the list starts it from 0", async () => {
   expect(audioState.inputs.at(-1)).toEqual({
     artworkUri: null,
     isLastTrack: false,
+    speed: normalSpeed,
     startPosition: 0,
     title: harbor.title,
     uri: chapterUri(harbor, 0),
@@ -531,6 +535,7 @@ test('ending an earlier chapter shows the next one in the bar while ending the l
   expect(audioState.inputs.at(-1)).toEqual({
     artworkUri: null,
     isLastTrack: true,
+    speed: normalSpeed,
     startPosition: 0,
     title: harbor.title,
     uri: chapterUri(harbor, 1),
@@ -573,6 +578,7 @@ test('closing the app while playing keeps the position of the last audio.progres
   expect(audioState.inputs.at(-1)).toEqual({
     artworkUri: null,
     isLastTrack: false,
+    speed: normalSpeed,
     startPosition: 72,
     title: harbor.title,
     uri: chapterUri(harbor, 0),
@@ -660,6 +666,7 @@ test('a chapter tapped while another is remembered stays remembered when closed 
   expect(audioState.inputs.at(-1)).toEqual({
     artworkUri: null,
     isLastTrack: true,
+    speed: normalSpeed,
     startPosition: 0,
     title: harbor.title,
     uri: chapterUri(harbor, 1),
@@ -684,9 +691,38 @@ test('the next chapter started after a chapter ends is remembered when closed be
   expect(audioState.inputs.at(-1)).toEqual({
     artworkUri: null,
     isLastTrack: true,
+    speed: normalSpeed,
     startPosition: 0,
     title: harbor.title,
     uri: chapterUri(harbor, 1),
+  });
+});
+
+test('keeps the chosen speed and position across closing and reopening the app', async () => {
+  storeBook(harbor);
+  let screen = await openApp();
+  await openBook(screen, harbor);
+  await openChapter(screen, harbor);
+  sendAudio({ type: 'audio.loaded' });
+  sendAudio({ duration: 300, position: 90, type: 'audio.progress' });
+  screen.press('button', 'Playback speed, 1.0x');
+  screen.press('radio', '1.5x');
+  expect(screen.getByRole('button', { name: 'Playback speed, 1.5x' })).toBeTruthy();
+  const inputsBefore = audioState.inputs.length;
+  await closeApp(screen);
+
+  screen = await openApp();
+  await screen.findByRole('button', { name: 'Close the player' });
+  await vi.waitFor(() => {
+    expect(audioState.inputs).toHaveLength(inputsBefore + 1);
+  });
+  expect(audioState.inputs.at(-1)).toEqual({
+    artworkUri: null,
+    isLastTrack: false,
+    speed: 1.5,
+    startPosition: 90,
+    title: harbor.title,
+    uri: chapterUri(harbor, 0),
   });
 });
 
@@ -718,6 +754,7 @@ test('a playback failure shows the bar error and cross, and Try again keeps the 
   expect(audioState.inputs.at(-1)).toEqual({
     artworkUri: null,
     isLastTrack: false,
+    speed: normalSpeed,
     startPosition: 75,
     title: harbor.title,
     uri: chapterUri(harbor, 0),

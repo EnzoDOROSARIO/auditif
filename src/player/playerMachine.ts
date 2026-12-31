@@ -8,6 +8,7 @@ import {
   type ChapterIndex,
 } from '../books/ChapterIndex.ts';
 import type { AudioCommand, AudioInput } from './audioProtocol.ts';
+import { normalSpeed, type PlaybackSpeed } from './playbackSpeed.ts';
 import type { RestoredPlayback } from './savedPlayback.ts';
 import { clampSeconds, noSeconds, type Seconds } from './seconds.ts';
 
@@ -45,6 +46,7 @@ export const playerMachine = setup({
       chapterIndex: ChapterIndex;
       duration: Seconds | null;
       position: Seconds;
+      speed: PlaybackSpeed;
     }>(),
     events: {
       'audio.failed': types<NoPayload>(),
@@ -63,7 +65,9 @@ export const playerMachine = setup({
       retry: types<NoPayload>(),
       'seekBar.dragged': types<{ position: Seconds }>(),
       'skipButton.pressed': types<{ seconds: -15 | 15 }>(),
+      'speed.chosen': types<{ speed: PlaybackSpeed }>(),
     },
+    input: types<{ readonly speed?: PlaybackSpeed } | undefined>(),
   },
   states: {
     fileMissing: {
@@ -109,12 +113,13 @@ export const playerMachine = setup({
     },
   },
 }).createMachine({
-  context: {
+  context: ({ input }) => ({
     book: null,
     chapterIndex: firstChapterIndex,
     duration: null,
     position: noSeconds,
-  },
+    speed: input?.speed ?? normalSpeed,
+  }),
   initial: 'restoring',
   on: {
     'chapter.opened': ({ event }) => ({
@@ -129,6 +134,12 @@ export const playerMachine = setup({
     closed: {
       context: nothingPlayingContext,
       target: '.nothingPlaying',
+    },
+    'speed.chosen': ({ children, event, self }, enq) => {
+      if (self.getSnapshot().matches('openChapter')) {
+        enq.sendTo(children.audio, { speed: event.speed, type: 'audio.setSpeed' });
+      }
+      return { context: { speed: event.speed } };
     },
   },
   states: {
@@ -154,6 +165,7 @@ export const playerMachine = setup({
         input: ({ context }) => ({
           artworkUri: context.book.coverUri,
           isLastTrack: nextChapterIndex(context.book, context.chapterIndex) === null,
+          speed: context.speed,
           startPosition: context.position,
           title: context.book.title,
           uri: chapterAt(context.book, context.chapterIndex).uri,

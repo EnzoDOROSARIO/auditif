@@ -38,6 +38,7 @@ const audioMock = vi.hoisted(() => {
     readonly options: AudioPlayerOptions | undefined;
     readonly source: AudioSource;
     pauseCalls = 0;
+    playbackRateCalls: Array<number> = [];
     playCalls = 0;
     releaseCalls = 0;
     seekCalls: Array<number> = [];
@@ -65,6 +66,10 @@ const audioMock = vi.hoisted(() => {
 
     pause(): void {
       this.pauseCalls += 1;
+    }
+
+    setPlaybackRate(rate: number): void {
+      this.playbackRateCalls.push(rate);
     }
 
     setActiveForLockScreen(

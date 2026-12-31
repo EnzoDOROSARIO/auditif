@@ -1,5 +1,6 @@
-import { act } from '@testing-library/react';
-import { expect, test, vi } from 'vite-plus/test';
+import { act, fireEvent } from '@testing-library/react';
+import { IntlVariations, setupFbtee } from 'fbtee';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { AsyncActorLogic } from 'xstate';
 import skipBack15Image from '../../assets/skip-back-15.png';
@@ -10,10 +11,16 @@ import { isCallable } from '../tests/isCallable.ts';
 import { toAudioEvent, type PlainAudioEvent } from '../tests/plainAudioEvent.ts';
 import { renderScreen } from '../tests/renderScreen.tsx';
 import { chapterIndex as toChapterIndex, chapterOf, seconds, testBook } from '../tests/testBook.ts';
+import catalogs from '../translations/catalogs.json' with { type: 'json' };
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
+import { normalSpeed, type PlaybackSpeed } from './playbackSpeed.ts';
 import { playerMachine } from './playerMachine.ts';
 import { PlayerScreen } from './PlayerScreen.tsx';
 import type { RestoredPlayback } from './savedPlayback.ts';
+
+afterEach(() => {
+  setupFbtee({ translations: {} });
+});
 
 const book: Book = testBook({
   chapters: [
@@ -45,6 +52,7 @@ function createFakeAudio() {
   const lifecycle: Array<string> = [];
   const commands: Array<
     | { readonly position: number; readonly type: 'audio.seek'; readonly uri: string }
+    | { readonly speed: PlaybackSpeed; readonly type: 'audio.setSpeed'; readonly uri: string }
     | { readonly type: 'audio.pause' | 'audio.play'; readonly uri: string }
   > = [];
   const active: Array<{
@@ -58,11 +66,13 @@ function createFakeAudio() {
     lifecycle.push(`open:${input.uri}`);
     active.push({ sendBack, token, uri: input.uri });
     receive((command) => {
-      commands.push(
-        command.type === 'audio.seek'
-          ? { position: command.position, type: command.type, uri: input.uri }
-          : { type: command.type, uri: input.uri },
-      );
+      if (command.type === 'audio.seek') {
+        commands.push({ position: command.position, type: command.type, uri: input.uri });
+      } else if (command.type === 'audio.setSpeed') {
+        commands.push({ speed: command.speed, type: command.type, uri: input.uri });
+      } else {
+        commands.push({ type: command.type, uri: input.uri });
+      }
     });
 
     return () => {
@@ -108,11 +118,12 @@ const restoredPlayback: RestoredPlayback = {
 function createPlayerActor(
   audio: FakeAudio,
   restorePlayback: AsyncActorLogic<RestoredPlayback | null, void>,
+  speed: PlaybackSpeed = normalSpeed,
 ) {
   const machine = playerMachine.provide({
     actors: { audio: audio.logic, restorePlayback },
   });
-  return createActor(machine).start();
+  return createActor(machine, { input: { speed } }).start();
 }
 
 function renderPlayer({
@@ -120,16 +131,18 @@ function renderPlayer({
   bookToOpen = book,
   chapterIndex = 0,
   onBack = () => {},
+  speed = normalSpeed,
 }: {
   readonly audio?: FakeAudio;
   readonly bookToOpen?: Book;
   readonly chapterIndex?: number;
   readonly onBack?: () => void;
+  readonly speed?: PlaybackSpeed;
 } = {}) {
   const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
     run: async () => null,
   });
-  const actor = createPlayerActor(audio, restorePlayback);
+  const actor = createPlayerActor(audio, restorePlayback, speed);
   actor.send({
     book: bookToOpen,
     chapterIndex: toChapterIndex(bookToOpen, chapterIndex),
@@ -1518,4 +1531,99 @@ test('uses the current book cover on the screen and in the backdrop', async () =
   );
   expect(images).toHaveLength(2);
   expect(images.every((image) => image.getAttribute('src') === coveredBook.coverUri)).toBe(true);
+});
+
+test('shows the current playback speed in a button under the controls', async () => {
+  const screen = renderPlayer({ speed: 1.5 });
+  await screen.findByText(chapterOf(book, 0).name);
+
+  expect(screen.getByText('1.5x')).toBeTruthy();
+  expect(screen.getByRoleAndName('button', 'Playback speed, 1.5x')).toBeTruthy();
+});
+
+test('opens the speed menu fastest first and marks the current speed', async () => {
+  const screen = renderPlayer({ speed: 1.3 });
+  await screen.findByText(chapterOf(book, 0).name);
+
+  screen.press('button', 'Playback speed, 1.3x');
+
+  expect(screen.getByRole('radiogroup')).toBeTruthy();
+  expect(screen.getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
+    '2.0x',
+    '1.8x',
+    '1.5x',
+    '1.3x',
+    '1.2x',
+    '1.1x',
+    '1.0x',
+  ]);
+  expect(screen.getByRole('radio', { checked: true, name: '1.3x' })).toBeTruthy();
+  for (const label of ['2.0x', '1.8x', '1.5x', '1.2x', '1.1x', '1.0x']) {
+    expect(screen.getByRole('radio', { checked: false, name: label })).toBeTruthy();
+  }
+});
+
+test('choosing a speed closes the menu, shows the new speed and sends it to the audio actor', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(chapterOf(book, 0).name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+
+  screen.press('button', 'Playback speed, 1.0x');
+  screen.press('radio', '1.5x');
+
+  expect(screen.queryByRole('radiogroup')).toBeNull();
+  expect(screen.getByText('1.5x')).toBeTruthy();
+  expect(screen.getByRoleAndName('button', 'Playback speed, 1.5x')).toBeTruthy();
+  expect(screen.audio.commands.at(-1)).toEqual({
+    speed: 1.5,
+    type: 'audio.setSpeed',
+    uri: firstUri,
+  });
+  expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
+});
+
+test('closing the speed menu without choosing changes nothing and keeps the player open', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(chapterOf(book, 0).name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  const commandsBefore = [...screen.audio.commands];
+
+  const expectClosedWithoutChange = () => {
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.getByText('1.0x')).toBeTruthy();
+    expect(screen.getByRoleAndName('button', 'Playback speed, 1.0x')).toBeTruthy();
+    expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
+    expect(screen.audio.commands).toEqual(commandsBefore);
+  };
+
+  screen.press('button', 'Playback speed, 1.0x');
+  fireEvent.click(screen.getByTestId('playback-speed-backdrop'));
+  expectClosedWithoutChange();
+
+  screen.press('button', 'Playback speed, 1.0x');
+  const modal = document.querySelector('[aria-modal="true"]');
+  const animated = modal?.parentElement?.parentElement;
+  if (!animated) {
+    throw new Error('Missing Modal animation element');
+  }
+  fireEvent.animationEnd(animated);
+  fireEvent.keyUp(document, { key: 'Escape' });
+  expectClosedWithoutChange();
+});
+
+test('uses French speed texts and labels', async () => {
+  setupFbtee({
+    hooks: {
+      getViewerContext: () => ({ GENDER: IntlVariations.GENDER_UNKNOWN, locale: 'fr-FR' }),
+    },
+    translations: catalogs,
+  });
+  const screen = renderPlayer({ speed: 1.5 });
+  await screen.findByText(chapterOf(book, 0).name);
+
+  expect(screen.getByText('1,5x')).toBeTruthy();
+  expect(screen.getByRoleAndName('button', 'Vitesse de lecture, 1,5x')).toBeTruthy();
+  screen.press('button', 'Vitesse de lecture, 1,5x');
+  expect(screen.getByRole('radio', { checked: true, name: '1,5x' })).toBeTruthy();
+  expect(screen.getByRole('radio', { checked: false, name: '2,0x' })).toBeTruthy();
 });

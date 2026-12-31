@@ -10,6 +10,7 @@ import type { BookId } from '../books/BookId.ts';
 import type { FolderPickResult, PickedAudioFolder } from '../library/PickedFolder.ts';
 import { audio } from '../platform/audioPlayer.ts';
 import type { AudioCommand, AudioInput } from '../player/audioProtocol.ts';
+import { normalSpeed } from '../player/playbackSpeed.ts';
 import { PlayerContext } from '../player/PlayerContext.ts';
 import { playerMachine } from '../player/playerMachine.ts';
 import type { RestoredPlayback } from '../player/savedPlayback.ts';
@@ -178,6 +179,7 @@ test('tapping a chapter starts it in the player and opens the player route with 
       {
         artworkUri: null,
         isLastTrack: true,
+        speed: normalSpeed,
         startPosition: 0,
         title: book.title,
         uri: chapterOf(book, 2).uri,
@@ -235,6 +237,7 @@ test('player route shows the chapter restored in the player context', async () =
     {
       artworkUri: null,
       isLastTrack: false,
+      speed: normalSpeed,
       startPosition: restoredPlayback.position,
       title: book.title,
       uri: chapterOf(book, 1).uri,

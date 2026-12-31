@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, toPromise } from 'xstate';
+import { normalSpeed } from '../player/playbackSpeed.ts';
 import type { RestoredPlayback, SavedPlayback } from '../player/savedPlayback.ts';
 import { fakeFileSystem as fs } from '../tests/fakeFileSystem.ts';
 import { bookId as toBookId, chapterIndex, seconds, testBook } from '../tests/testBook.ts';
@@ -59,8 +60,8 @@ async function startApp(): Promise<void> {
   memory = await import('./playbackMemory.ts');
 }
 
-function remember(playback: SavedPlayback | null): void {
-  memory.rememberPlayback(playback);
+function remember(playback: SavedPlayback | null, speed = normalSpeed): void {
+  memory.rememberPlayback(playback, speed);
 }
 
 async function restore(): Promise<RestoredPlayback | null> {
@@ -93,10 +94,10 @@ test('restores the last save while the previous record stays whole in the other 
   const previousText = fs.readFile('file:///documents/playback-0.json');
   remember(third);
 
-  expect(previousText).toBe(JSON.stringify({ playback: second, sequence: 2 }));
+  expect(previousText).toBe(JSON.stringify({ playback: second, sequence: 2, speed: normalSpeed }));
   expect(fs.readFile('file:///documents/playback-0.json')).toBe(previousText);
   expect(fs.readFile('file:///documents/playback-1.json')).toBe(
-    JSON.stringify({ playback: third, sequence: 3 }),
+    JSON.stringify({ playback: third, sequence: 3, speed: normalSpeed }),
   );
 
   await startApp();
@@ -125,7 +126,11 @@ test('returns nothing after forgetting even when the older file still holds a po
   remember(null);
 
   expect(fs.readFile('file:///documents/playback-0.json')).toBe(
-    JSON.stringify({ playback: { ...savedPlayback, position: seconds(300) }, sequence: 2 }),
+    JSON.stringify({
+      playback: { ...savedPlayback, position: seconds(300) },
+      sequence: 2,
+      speed: normalSpeed,
+    }),
   );
 
   await startApp();
@@ -150,10 +155,10 @@ test('writes nothing-to-resume records to both files on a fresh install', async 
 
   expect(fs.state.writeCalls).toHaveLength(2);
   expect(fs.readFile('file:///documents/playback-0.json')).toBe(
-    JSON.stringify({ playback: null, sequence: 1 }),
+    JSON.stringify({ playback: null, sequence: 1, speed: normalSpeed }),
   );
   expect(fs.readFile('file:///documents/playback-1.json')).toBe(
-    JSON.stringify({ playback: null, sequence: 1 }),
+    JSON.stringify({ playback: null, sequence: 1, speed: normalSpeed }),
   );
   await expect(restore()).resolves.toBeNull();
 });
@@ -389,3 +394,69 @@ test('does not fall back to the older good record when the newest is unusable', 
 
   await expect(restore()).resolves.toBeNull();
 });
+
+test('writes the speed with the playback and reads it back after a restart', async () => {
+  addStoredBook();
+  remember(savedPlayback, 1.5);
+
+  expect(fs.readFile('file:///documents/playback-0.json')).toBe(
+    JSON.stringify({ playback: savedPlayback, sequence: 1, speed: 1.5 }),
+  );
+
+  await startApp();
+  expect(memory.savedSpeed()).toBe(1.5);
+  await expect(restore()).resolves.toEqual(restoredPlayback);
+});
+
+test('keeps the speed when nothing is playing', async () => {
+  addStoredBook();
+  remember(savedPlayback, 1.5);
+  remember(null, 1.5);
+
+  expect(fs.readFile('file:///documents/playback-0.json')).toBe(
+    JSON.stringify({ playback: null, sequence: 2, speed: 1.5 }),
+  );
+
+  await startApp();
+  expect(memory.savedSpeed()).toBe(1.5);
+  await expect(restore()).resolves.toBeNull();
+});
+
+test('writes a new record when only the speed changes', async () => {
+  addStoredBook();
+  remember(savedPlayback);
+  remember(savedPlayback, 1.5);
+
+  expect(fs.state.writeCalls).toHaveLength(3);
+  await startApp();
+  expect(memory.savedSpeed()).toBe(1.5);
+});
+
+test('loads a record without speed at normal speed and keeps the playback', async () => {
+  addStoredBook();
+  fs.addFile(
+    'file:///documents/playback-1.json',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":125},"sequence":1}',
+  );
+
+  await startApp();
+  expect(memory.savedSpeed()).toBe(normalSpeed);
+  await expect(restore()).resolves.toEqual(restoredPlayback);
+});
+
+const unusableStoredSpeeds = [0.5, 1.4, 3, 'fast', null] as const;
+
+test.each(unusableStoredSpeeds)(
+  'uses normal speed for an unusable saved speed %s and keeps the playback',
+  async (storedSpeed) => {
+    addStoredBook();
+    fs.addFile(
+      'file:///documents/playback-1.json',
+      JSON.stringify({ playback: savedPlayback, sequence: 1, speed: storedSpeed }),
+    );
+
+    await startApp();
+    expect(memory.savedSpeed()).toBe(normalSpeed);
+    await expect(restore()).resolves.toEqual(restoredPlayback);
+  },
+);

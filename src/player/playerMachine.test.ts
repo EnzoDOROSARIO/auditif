@@ -4,6 +4,7 @@ import type { Book } from '../books/Book.ts';
 import { toAudioEvent, type PlainAudioEvent } from '../tests/plainAudioEvent.ts';
 import { chapterIndex as toChapterIndex, chapterOf, seconds, testBook } from '../tests/testBook.ts';
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
+import { normalSpeed, type PlaybackSpeed } from './playbackSpeed.ts';
 import { playerMachine } from './playerMachine.ts';
 import type { RestoredPlayback } from './savedPlayback.ts';
 
@@ -47,6 +48,7 @@ function createFakeAudio() {
   const lifecycle: Array<string> = [];
   const commands: Array<
     | { readonly position: number; readonly type: 'audio.seek'; readonly uri: string }
+    | { readonly speed: PlaybackSpeed; readonly type: 'audio.setSpeed'; readonly uri: string }
     | { readonly type: 'audio.pause' | 'audio.play'; readonly uri: string }
   > = [];
   const inputs: Array<AudioInput> = [];
@@ -62,11 +64,13 @@ function createFakeAudio() {
     lifecycle.push(`open:${input.uri}`);
     active.push({ sendBack, token, uri: input.uri });
     receive((command) => {
-      commands.push(
-        command.type === 'audio.seek'
-          ? { position: command.position, type: command.type, uri: input.uri }
-          : { type: command.type, uri: input.uri },
-      );
+      if (command.type === 'audio.seek') {
+        commands.push({ position: command.position, type: command.type, uri: input.uri });
+      } else if (command.type === 'audio.setSpeed') {
+        commands.push({ speed: command.speed, type: command.type, uri: input.uri });
+      } else {
+        commands.push({ type: command.type, uri: input.uri });
+      }
     });
 
     return () => {
@@ -95,7 +99,7 @@ function createFakeAudio() {
   };
 }
 
-function startPlayer(restore: RestoreOutcome = null) {
+function startPlayer(restore: RestoreOutcome = null, speed: PlaybackSpeed = normalSpeed) {
   const audio = createFakeAudio();
   const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
     run: async () => {
@@ -109,7 +113,7 @@ function startPlayer(restore: RestoreOutcome = null) {
   const machine = playerMachine.provide({
     actors: { audio: audio.logic, restorePlayback },
   });
-  const actor = createActor(machine).start();
+  const actor = createActor(machine, { input: { speed } }).start();
 
   return { actor, audio };
 }
@@ -274,13 +278,34 @@ test('notification resume moves from paused to playing without a command', async
 test('gives each audio actor the book title and whether it is the last file', async () => {
   const player = await openAt('playing');
   expect(player.audio.inputs).toEqual([
-    { artworkUri: null, isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
+    {
+      artworkUri: null,
+      isLastTrack: false,
+      speed: normalSpeed,
+      startPosition: 0,
+      title: book.title,
+      uri: firstUri,
+    },
   ]);
 
   sendAudio(player, { type: 'audio.finished' });
   expect(player.audio.inputs).toEqual([
-    { artworkUri: null, isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
-    { artworkUri: null, isLastTrack: true, startPosition: 0, title: book.title, uri: secondUri },
+    {
+      artworkUri: null,
+      isLastTrack: false,
+      speed: normalSpeed,
+      startPosition: 0,
+      title: book.title,
+      uri: firstUri,
+    },
+    {
+      artworkUri: null,
+      isLastTrack: true,
+      speed: normalSpeed,
+      startPosition: 0,
+      title: book.title,
+      uri: secondUri,
+    },
   ]);
 });
 
@@ -295,6 +320,7 @@ test('gives the audio actor the book cover address', async () => {
     {
       artworkUri: coveredBook.coverUri,
       isLastTrack: false,
+      speed: normalSpeed,
       startPosition: 0,
       title: coveredBook.title,
       uri: firstUri,
@@ -545,6 +571,7 @@ test('starts the requested chapter and restarts from the first chapter after the
   expect(player.audio.inputs.at(-1)).toEqual({
     artworkUri: null,
     isLastTrack: true,
+    speed: normalSpeed,
     startPosition: 0,
     title: threeChapterBook.title,
     uri: threeThirdUri,
@@ -997,6 +1024,7 @@ for (const [errorEvent, errorState] of [
     expect(player.audio.inputs.at(-1)).toEqual({
       artworkUri: null,
       isLastTrack: false,
+      speed: normalSpeed,
       startPosition: 10,
       title: book.title,
       uri: firstUri,
@@ -1014,7 +1042,14 @@ test('restores the saved chapter paused with its position and duration', async (
   expect(restored.context.duration).toBe(250);
   expect(restored.context.position).toBe(75);
   expect(player.audio.inputs).toEqual([
-    { artworkUri: null, isLastTrack: true, startPosition: 75, title: book.title, uri: secondUri },
+    {
+      artworkUri: null,
+      isLastTrack: true,
+      speed: normalSpeed,
+      startPosition: 75,
+      title: book.title,
+      uri: secondUri,
+    },
   ]);
   expect(player.audio.commands).toEqual([]);
 
@@ -1042,6 +1077,7 @@ for (const [outcome, label] of [
       chapterIndex: 0,
       duration: null,
       position: 0,
+      speed: normalSpeed,
     });
     expect(player.audio.lifecycle).toEqual([]);
     expect(player.audio.activeCount()).toBe(0);
@@ -1063,6 +1099,7 @@ for (const [errorEvent, errorState] of [
       chapterIndex: 0,
       duration: null,
       position: 0,
+      speed: normalSpeed,
     });
     expect(player.audio.activeCount()).toBe(0);
   });
@@ -1096,8 +1133,22 @@ test('chapter.opened on the playing chapter stops the old audio and starts a new
   ]);
   expect(player.audio.activeCount()).toBe(1);
   expect(player.audio.inputs).toEqual([
-    { artworkUri: null, isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
-    { artworkUri: null, isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
+    {
+      artworkUri: null,
+      isLastTrack: false,
+      speed: normalSpeed,
+      startPosition: 0,
+      title: book.title,
+      uri: firstUri,
+    },
+    {
+      artworkUri: null,
+      isLastTrack: false,
+      speed: normalSpeed,
+      startPosition: 0,
+      title: book.title,
+      uri: firstUri,
+    },
   ]);
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
 });
@@ -1124,6 +1175,7 @@ test('chapter.opened during restoring wins over the saved playback', async () =>
     {
       artworkUri: null,
       isLastTrack: true,
+      speed: normalSpeed,
       startPosition: 0,
       title: threeChapterBook.title,
       uri: threeThirdUri,
@@ -1185,6 +1237,7 @@ for (const [stateName, setup] of closedCases) {
       chapterIndex: 0,
       duration: null,
       position: 0,
+      speed: normalSpeed,
     });
     expect(player.audio.activeCount()).toBe(0);
     expect(snapshot.children.audio).toBeUndefined();
@@ -1209,6 +1262,7 @@ for (const substate of ['playing', 'paused'] as const) {
     expect(player.audio.inputs.at(-1)).toEqual({
       artworkUri: null,
       isLastTrack: true,
+      speed: normalSpeed,
       startPosition: 0,
       title: book.title,
       uri: secondUri,
@@ -1230,4 +1284,67 @@ test('skip and drag do nothing while waiting for audio with a saved duration', a
   const following = player.actor.getSnapshot();
   expect(following.matches({ openChapter: { seekBar: 'following' } })).toBe(true);
   expect(following.context.position).toBe(75);
+});
+
+test('keeps the chosen speed for the next chapter and another book', async () => {
+  const player = await openAt('playing');
+  player.actor.send({ speed: 1.5, type: 'speed.chosen' });
+  expect(player.actor.getSnapshot().context.speed).toBe(1.5);
+  expect(player.audio.commands).toEqual([
+    { type: 'audio.play', uri: firstUri },
+    { speed: 1.5, type: 'audio.setSpeed', uri: firstUri },
+  ]);
+
+  sendAudio(player, { type: 'audio.finished' });
+  expect(player.audio.inputs.at(-1)?.speed).toBe(1.5);
+
+  player.actor.send({
+    book: threeChapterBook,
+    chapterIndex: toChapterIndex(threeChapterBook, 1),
+    type: 'chapter.opened',
+  });
+  expect(player.actor.getSnapshot().context.speed).toBe(1.5);
+  expect(player.audio.inputs.at(-1)?.speed).toBe(1.5);
+});
+
+test('keeps the chosen speed after closing', async () => {
+  const player = await openAt('playing');
+  player.actor.send({ speed: 1.8, type: 'speed.chosen' });
+  player.actor.send({ type: 'closed' });
+  expect(player.actor.getSnapshot().context.speed).toBe(1.8);
+
+  player.actor.send({
+    book: threeChapterBook,
+    chapterIndex: toChapterIndex(threeChapterBook, 0),
+    type: 'chapter.opened',
+  });
+  expect(player.audio.inputs.at(-1)?.speed).toBe(1.8);
+});
+
+test('keeps the chosen speed after the end of the book and restarts with it', async () => {
+  const player = await openBook(book, 1);
+  sendAudio(player, { type: 'audio.loaded' });
+  player.actor.send({ speed: 1.3, type: 'speed.chosen' });
+  sendAudio(player, { type: 'audio.finished' });
+  expect(player.actor.getSnapshot().matches('finished')).toBe(true);
+  expect(player.actor.getSnapshot().context.speed).toBe(1.3);
+
+  player.actor.send({ type: 'play' });
+  expect(player.audio.inputs.at(-1)?.speed).toBe(1.3);
+});
+
+test('changing speed while paused only sends audio.setSpeed and keeps the sound paused', async () => {
+  const player = await openAt('paused');
+  expect(player.audio.commands).toEqual([]);
+
+  player.actor.send({ speed: 1.8, type: 'speed.chosen' });
+  expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
+  expect(player.actor.getSnapshot().context.speed).toBe(1.8);
+  expect(player.audio.commands).toEqual([{ speed: 1.8, type: 'audio.setSpeed', uri: firstUri }]);
+
+  player.actor.send({ type: 'play' });
+  expect(player.audio.commands).toEqual([
+    { speed: 1.8, type: 'audio.setSpeed', uri: firstUri },
+    { type: 'audio.play', uri: firstUri },
+  ]);
 });

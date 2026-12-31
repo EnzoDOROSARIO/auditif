@@ -330,6 +330,28 @@
         }
       ],
       "types": []
+    },
+    "tw5asCRtSjgEd8/lKPDsNg==": {
+      "description": "Accessibility label for the playback speed button on the player screen",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "Vitesse de lecture, {speed}",
+          "variations": {}
+        }
+      ],
+      "types": []
+    },
+    "Xr1lt/v7oBy4LhFp3Jvyaw==": {
+      "description": "Playback speed shown as a multiple of normal speed",
+      "tokens": [],
+      "translations": [
+        {
+          "translation": "{units},{tenths}x",
+          "variations": {}
+        }
+      ],
+      "types": []
     }
   }
 }

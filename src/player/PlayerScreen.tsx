@@ -1,8 +1,8 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useSelector } from '@xstate/react';
+import { useActorRef, useSelector } from '@xstate/react';
 import { fbs } from 'fbtee';
 import type { ReactNode } from 'react';
-import { Image, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Modal, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import type { ImageSourcePropType } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
@@ -17,11 +17,14 @@ import { chapterAt } from '../books/ChapterIndex.ts';
 import { BookCover } from '../ui/BookCover.tsx';
 import colors from '../ui/colors.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
+import { formatPlaybackSpeed } from './formatPlaybackSpeed.ts';
 import { formatPlaybackTime } from './formatPlaybackTime.ts';
+import { playbackSpeeds, type PlaybackSpeed } from './playbackSpeed.ts';
 import { PlayerBackdrop } from './PlayerBackdrop.tsx';
 import type { PlayerMachine } from './playerMachine.ts';
 import { showsPauseButton } from './playerMachine.ts';
 import { SeekBar } from './SeekBar.tsx';
+import { speedMenuMachine } from './speedMenuMachine.ts';
 
 type PlayerScreenProps = {
   readonly onBack: () => void;
@@ -45,6 +48,10 @@ const SEEK_BAR_HEIGHT = 44;
 const SEEK_TIME_GAP = 8;
 const CONTROLS_TOP_PADDING = 8;
 const CONTROLS_HEIGHT = 72;
+const SPEED_ROW_HEIGHT = 44;
+const SPEED_MENU_BOTTOM_GAP = 4;
+
+const speedsFromFastest = [...playbackSpeeds].reverse();
 
 function PlayPauseButton({
   isPause,
@@ -112,10 +119,102 @@ function PlayerErrorMessage({ children }: { readonly children: ReactNode }) {
   );
 }
 
+function PlaybackSpeedButton({
+  isHidden,
+  onPress,
+  speed,
+}: {
+  readonly isHidden: boolean;
+  readonly onPress: () => void;
+  readonly speed: PlaybackSpeed;
+}) {
+  const text = formatPlaybackSpeed(speed);
+  const label = fbs(
+    ['Playback speed, ', fbs.param('speed', text)],
+    'Accessibility label for the playback speed button on the player screen',
+  );
+
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      className={`min-h-11 min-w-11 justify-center self-start active:opacity-60 ${isHidden ? 'opacity-0' : ''}`}
+      onPress={onPress}
+    >
+      <Text className="text-lg text-white/80 tabular-nums" maxFontSizeMultiplier={MAX_TEXT_SCALE}>
+        {text}
+      </Text>
+    </Pressable>
+  );
+}
+
+function PlaybackSpeedMenu({
+  onChoose,
+  onClose,
+  speed,
+}: {
+  readonly onChoose: (nextSpeed: PlaybackSpeed) => void;
+  readonly onClose: () => void;
+  readonly speed: PlaybackSpeed;
+}) {
+  const insets = useSafeAreaInsets();
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View className="flex-1">
+        <Pressable
+          accessible={false}
+          aria-hidden
+          className="absolute inset-0"
+          onPress={onClose}
+          testID="playback-speed-backdrop"
+        />
+        <View
+          accessibilityRole="radiogroup"
+          className="absolute left-8 w-62.5 rounded-4xl border border-white/15 bg-strip py-2"
+          onAccessibilityEscape={onClose}
+          style={{ bottom: insets.bottom + SPEED_MENU_BOTTOM_GAP }}
+        >
+          {speedsFromFastest.map((choice) => {
+            const isCurrent = choice === speed;
+            return (
+              <Pressable
+                accessibilityRole="radio"
+                aria-checked={isCurrent}
+                className="h-11 flex-row items-center gap-2 px-4 active:bg-white/10"
+                key={choice}
+                onPress={() => {
+                  onChoose(choice);
+                }}
+              >
+                <View className="w-5 items-center">
+                  {isCurrent ? (
+                    <MaterialCommunityIcons
+                      aria-hidden
+                      color={colors.background}
+                      name="check"
+                      size={18}
+                    />
+                  ) : null}
+                </View>
+                <Text className="text-lg text-white" maxFontSizeMultiplier={MAX_TEXT_SCALE}>
+                  {formatPlaybackSpeed(choice)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 function PlayerSheet({ onBack, player }: PlayerScreenProps) {
   const insets = useSafeAreaInsets();
   const frame = useSafeAreaFrame();
   const { fontScale } = useWindowDimensions();
+  const speedMenu = useActorRef(speedMenuMachine);
+  const isSpeedMenuOpen = useSelector(speedMenu, (current) => current.matches('open'));
   const snapshot = useSelector(player, (current) => current);
   const book = snapshot.context.book;
   const coverUri = book?.coverUri ?? null;
@@ -142,7 +241,8 @@ function PlayerSheet({ onBack, player }: PlayerScreenProps) {
     SEEK_TIME_GAP +
     Math.max(MIN_TIME_HEIGHT, TIME_LINE_HEIGHT * textScale) +
     CONTROLS_TOP_PADDING +
-    CONTROLS_HEIGHT;
+    CONTROLS_HEIGHT +
+    SPEED_ROW_HEIGHT;
   const coverSize = Math.max(
     0,
     Math.floor(
@@ -196,29 +296,40 @@ function PlayerSheet({ onBack, player }: PlayerScreenProps) {
             </Text>
           </View>
         </View>
-        <View className="flex-1 items-center justify-center pt-2">
-          <View className="flex-row items-center justify-center gap-8">
-            <SkipButton
-              disabled={seekDisabled}
-              iconSource={skipBack15Image}
-              label={fbs(
-                'Back 15 seconds',
-                'Accessibility label for the button that jumps back 15 seconds on the player screen',
-              )}
-              onPress={() => player.send({ seconds: -15, type: 'skipButton.pressed' })}
-            />
-            <PlayPauseButton
-              isPause={isPause}
-              onPress={() => player.send({ type: isPause ? 'pause' : 'play' })}
-            />
-            <SkipButton
-              disabled={seekDisabled}
-              iconSource={skipForward15Image}
-              label={fbs(
-                'Forward 15 seconds',
-                'Accessibility label for the button that jumps forward 15 seconds on the player screen',
-              )}
-              onPress={() => player.send({ seconds: 15, type: 'skipButton.pressed' })}
+        <View className="flex-1 pt-2">
+          <View className="flex-1 items-center justify-center">
+            <View className="flex-row items-center justify-center gap-8">
+              <SkipButton
+                disabled={seekDisabled}
+                iconSource={skipBack15Image}
+                label={fbs(
+                  'Back 15 seconds',
+                  'Accessibility label for the button that jumps back 15 seconds on the player screen',
+                )}
+                onPress={() => player.send({ seconds: -15, type: 'skipButton.pressed' })}
+              />
+              <PlayPauseButton
+                isPause={isPause}
+                onPress={() => player.send({ type: isPause ? 'pause' : 'play' })}
+              />
+              <SkipButton
+                disabled={seekDisabled}
+                iconSource={skipForward15Image}
+                label={fbs(
+                  'Forward 15 seconds',
+                  'Accessibility label for the button that jumps forward 15 seconds on the player screen',
+                )}
+                onPress={() => player.send({ seconds: 15, type: 'skipButton.pressed' })}
+              />
+            </View>
+          </View>
+          <View className="h-11 w-full justify-center">
+            <PlaybackSpeedButton
+              isHidden={isSpeedMenuOpen}
+              onPress={() => {
+                speedMenu.send({ type: 'opened' });
+              }}
+              speed={snapshot.context.speed}
             />
           </View>
         </View>
@@ -273,6 +384,18 @@ function PlayerSheet({ onBack, player }: PlayerScreenProps) {
           {content}
         </View>
       </View>
+      {isSpeedMenuOpen ? (
+        <PlaybackSpeedMenu
+          onChoose={(nextSpeed) => {
+            player.send({ speed: nextSpeed, type: 'speed.chosen' });
+            speedMenu.send({ type: 'closed' });
+          }}
+          onClose={() => {
+            speedMenu.send({ type: 'closed' });
+          }}
+          speed={snapshot.context.speed}
+        />
+      ) : null}
     </GestureHandlerRootView>
   );
 }

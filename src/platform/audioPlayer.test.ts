@@ -11,6 +11,7 @@ import { AppState, Platform } from 'react-native';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, setup, types, waitFor } from 'xstate';
 import type { AudioEvent, AudioInput } from '../player/audioProtocol.ts';
+import { normalSpeed, type PlaybackSpeed } from '../player/playbackSpeed.ts';
 import type { Seconds } from '../player/seconds.ts';
 import { fileUri, seconds } from '../tests/testBook.ts';
 
@@ -28,8 +29,11 @@ const audioMock = vi.hoisted(() => {
     }> = [];
     readonly options: AudioPlayerOptions | undefined;
     readonly source: AudioSource;
+    activeRate = 1;
     playCalls = 0;
+    playRates: Array<number> = [];
     pauseCalls = 0;
+    playbackRateCalls: Array<number> = [];
     releaseCalls = 0;
     seekCalls: Array<number> = [];
     seekTolerances: Array<readonly [number | undefined, number | undefined]> = [];
@@ -56,12 +60,18 @@ const audioMock = vi.hoisted(() => {
 
     play(): void {
       this.playCalls += 1;
+      this.playRates.push(this.activeRate);
       this.lifecycle.push('play');
     }
 
     pause(): void {
       this.pauseCalls += 1;
       this.lifecycle.push('pause');
+    }
+
+    setPlaybackRate(rate: number): void {
+      this.activeRate = rate;
+      this.playbackRateCalls.push(rate);
     }
 
     setActiveForLockScreen(
@@ -214,6 +224,7 @@ function setPlatform(os: 'android' | 'ios' | 'web'): void {
 type PlainInputOverrides = {
   readonly artworkUri?: string | null;
   readonly isLastTrack?: boolean;
+  readonly speed?: PlaybackSpeed;
   readonly startPosition?: number;
   readonly title?: string;
 };
@@ -222,12 +233,14 @@ function makeInput(uri: string, overrides: PlainInputOverrides = {}): AudioInput
   const {
     artworkUri = null,
     isLastTrack = false,
+    speed = normalSpeed,
     startPosition = 0,
     title = 'The Quiet Library',
   } = overrides;
   return {
     artworkUri: artworkUri === null ? null : fileUri(artworkUri),
     isLastTrack,
+    speed,
     startPosition: seconds(startPosition),
     title,
     uri: fileUri(uri),
@@ -1423,5 +1436,83 @@ test('uses exact tolerances for every seek', async () => {
     [0, 0],
     [0, 0],
   ]);
+  actor.stop();
+});
+
+test('applies the input speed before the first play and changes it without playing, pausing or seeking', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { speed: 1.5 }));
+  actor.start();
+  const player = lastPlayer();
+  const child = audioChild(actor);
+
+  expect(player.playbackRateCalls).toEqual([1.5]);
+  expect(player.playCalls).toBe(0);
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  expect(player.playRates).toEqual([1.5]);
+  expect(player.pauseCalls).toBe(0);
+  expect(player.seekCalls).toEqual([]);
+
+  child.send({ speed: 2, type: 'audio.setSpeed' });
+  expect(player.playbackRateCalls).toEqual([1.5, 2]);
+  expect(player.playCalls).toBe(1);
+  expect(player.pauseCalls).toBe(0);
+  expect(player.seekCalls).toEqual([]);
+
+  child.send({ type: 'audio.pause' });
+  child.send({ speed: 1.2, type: 'audio.setSpeed' });
+  expect(player.playbackRateCalls).toEqual([1.5, 2, 1.2]);
+  expect(player.playCalls).toBe(1);
+  expect(player.pauseCalls).toBe(1);
+  expect(player.seekCalls).toEqual([]);
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(2);
+  });
+  expect(player.playRates).toEqual([1.5, 1.2]);
+  actor.stop();
+});
+
+test('applies the current speed again when the sound comes back after an interruption', async () => {
+  setPlatform('ios');
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { speed: 1.5 }));
+  actor.start();
+  const player = lastPlayer();
+  const child = audioChild(actor);
+
+  expect(player.playbackRateCalls).toEqual([1.5]);
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  player.emit(makeStatus({ playing: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
+    timeout: 1000,
+  });
+  expect(player.playbackRateCalls).toEqual([1.5, 1.5]);
+
+  player.emit(makeStatus({ playing: false }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 2, {
+    timeout: 1000,
+  });
+  child.send({ speed: 2, type: 'audio.setSpeed' });
+  expect(player.playbackRateCalls).toEqual([1.5, 1.5, 2]);
+
+  player.emit(makeStatus({ playing: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.events.length === 3, {
+    timeout: 1000,
+  });
+  expect(player.playbackRateCalls).toEqual([1.5, 1.5, 2, 2]);
   actor.stop();
 });

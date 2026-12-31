@@ -8,7 +8,7 @@ import { Platform, StatusBar } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import type { SnapshotFrom } from 'xstate';
 import { audio } from '../platform/audioPlayer.ts';
-import { rememberPlayback, restorePlayback } from '../platform/playbackMemory.ts';
+import { rememberPlayback, restorePlayback, savedSpeed } from '../platform/playbackMemory.ts';
 import { playbackToRemember } from '../player/playbackToRemember.ts';
 import { PlayerContext } from '../player/PlayerContext.ts';
 import type { PlayerMachine } from '../player/playerMachine.ts';
@@ -23,12 +23,12 @@ const machine = playerMachine.provide({ actors: { audio, restorePlayback } });
 function observePlayback(snapshot: SnapshotFrom<PlayerMachine>) {
   const playback = playbackToRemember(snapshot);
   if (playback !== undefined) {
-    rememberPlayback(playback);
+    rememberPlayback(playback, snapshot.context.speed);
   }
 }
 
 export function PlayerRoot({ children }: { readonly children: ReactNode }) {
-  const player = useActorRef(machine, undefined, observePlayback);
+  const player = useActorRef(machine, { input: { speed: savedSpeed() } }, observePlayback);
   return <PlayerContext.Provider actor={player}>{children}</PlayerContext.Provider>;
 }
 

@@ -3,6 +3,7 @@ import { createAsyncLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { bookIdSchema, type BookId } from '../books/BookId.ts';
 import { chapterAt, chapterIndexIn } from '../books/ChapterIndex.ts';
+import { normalSpeed, playbackSpeedSchema, type PlaybackSpeed } from '../player/playbackSpeed.ts';
 import type { RestoredPlayback, SavedPlayback } from '../player/savedPlayback.ts';
 import { secondsSchema, type Seconds } from '../player/seconds.ts';
 import { z } from '../zod.ts';
@@ -20,10 +21,15 @@ const rawPlaybackSchema = z.object({
 const storedRecordSchema = z.object({
   playback: rawPlaybackSchema.nullable(),
   sequence: z.int().nonnegative(),
+  speed: z.unknown().optional(),
 });
 
 type RawPlayback = z.infer<typeof rawPlaybackSchema>;
-type StoredRecord = z.infer<typeof storedRecordSchema>;
+type StoredRecord = {
+  readonly playback: RawPlayback | null;
+  readonly sequence: number;
+  readonly speed: PlaybackSpeed;
+};
 
 const playbackFileNames = ['playback-0.json', 'playback-1.json'] as const;
 
@@ -37,7 +43,15 @@ function parseStoredRecord(text: string): StoredRecord | null {
     return null;
   }
   const parsed = storedRecordSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) {
+    return null;
+  }
+  const speed = playbackSpeedSchema.safeParse(parsed.data.speed);
+  return {
+    playback: parsed.data.playback,
+    sequence: parsed.data.sequence,
+    speed: speed.success ? speed.data : normalSpeed,
+  };
 }
 
 function readStoredRecord(fileName: string): StoredRecord | null {
@@ -166,14 +180,18 @@ function writeRecord(fileName: string, record: StoredRecord): boolean {
   }
 }
 
-export function rememberPlayback(playback: SavedPlayback | null): void {
+export function savedSpeed(): PlaybackSpeed {
+  return loadNewestRecord()?.speed ?? normalSpeed;
+}
+
+export function rememberPlayback(playback: SavedPlayback | null, speed: PlaybackSpeed): void {
   const newest = loadNewestRecord();
-  if (newest !== null && samePlayback(newest.playback, playback)) {
+  if (newest !== null && newest.speed === speed && samePlayback(newest.playback, playback)) {
     return;
   }
 
   const sequence = (newest?.sequence ?? 0) + 1;
-  const record: StoredRecord = { playback, sequence };
+  const record: StoredRecord = { playback, sequence, speed };
   const fileNames = newest === null ? playbackFileNames : [playbackFileName(sequence)];
   let written = false;
   for (const fileName of fileNames) {
