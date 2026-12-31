@@ -100,21 +100,28 @@ const picData = (
 ): Uint8Array =>
   concat(encoding, ascii(format), kind, encodedDescription(encoding, description), image);
 
-const JPEG_IMAGE = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46);
-const PNG_IMAGE = Uint8Array.of(
-  0x89,
-  0x50,
-  0x4e,
-  0x47,
-  0x0d,
-  0x0a,
-  0x1a,
-  0x0a,
-  0x00,
-  0x00,
-  0x00,
-  0x0d,
-);
+const pngImage = (width: number, height: number): Uint8Array =>
+  concat(
+    Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+    uint(13, 4),
+    ascii('IHDR'),
+    uint(width, 4),
+    uint(height, 4),
+    Uint8Array.of(8, 6, 0, 0, 0),
+  );
+
+const jpegImage = (width: number, height: number): Uint8Array =>
+  concat(
+    Uint8Array.of(0xff, 0xd8, 0xff, 0xc0),
+    uint(17, 2),
+    Uint8Array.of(8),
+    uint(height, 2),
+    uint(width, 2),
+    Uint8Array.of(3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1),
+  );
+
+const JPEG_IMAGE = jpegImage(100, 100);
+const PNG_IMAGE = pngImage(100, 100);
 
 const readerFor =
   (data: Uint8Array): ReadBytes =>
@@ -200,6 +207,123 @@ test('recognises a PNG from its bytes, not from the MIME type', async () => {
   await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toEqual({
     bytes: PNG_IMAGE,
     format: 'png',
+  });
+});
+
+test('reads a long description header in a few chunks', async () => {
+  const description = 'a'.repeat(40_000);
+  const data = apicData(0, 'image/jpeg', 3, description, JPEG_IMAGE);
+  const file = buildTag(3, frame(3, 'APIC', data));
+  const { readBytes, reads } = recordReads(file);
+
+  await expect(readMp3CoverPicture(readBytes)).resolves.toEqual({
+    bytes: JPEG_IMAGE,
+    format: 'jpeg',
+  });
+  expect(reads.length).toBeLessThan(25);
+});
+
+test('skips a picture frame with special flags and keeps reading later frames', async () => {
+  const laterImage = jpegImage(120, 80);
+  const body = concat(
+    frame(3, 'APIC', apicData(3, 'image/jpeg', 3, 'Front', JPEG_IMAGE), [0, 0x01]),
+    frame(3, 'APIC', apicData(3, 'image/jpeg', 3, 'Front', laterImage)),
+  );
+
+  await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toEqual({
+    bytes: laterImage,
+    format: 'jpeg',
+  });
+});
+
+test('keeps an earlier fallback when a later picture frame has special flags', async () => {
+  const fallbackImage = jpegImage(120, 80);
+  const body = concat(
+    frame(3, 'APIC', apicData(3, 'image/jpeg', 4, 'Other', fallbackImage)),
+    frame(3, 'APIC', apicData(3, 'image/jpeg', 3, 'Front', JPEG_IMAGE), [0, 0x01]),
+  );
+
+  await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toEqual({
+    bytes: fallbackImage,
+    format: 'jpeg',
+  });
+});
+
+test('tries fallbacks when a damaged frame makes the frame walk refuse the tag', async () => {
+  const fallbackImage = jpegImage(120, 80);
+  const body = concat(
+    frame(3, 'APIC', apicData(3, 'image/jpeg', 4, 'Other', fallbackImage)),
+    frame(3, 'bad!', ascii('x')),
+  );
+
+  await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toEqual({
+    bytes: fallbackImage,
+    format: 'jpeg',
+  });
+});
+
+test.each([
+  ['png', pngImage(4096, 4095), pngImage(4097, 4096)],
+  ['jpeg', jpegImage(4096, 4095), jpegImage(4097, 4096)],
+] as const)(
+  'accepts a %s just under the pixel limit and refuses it just over',
+  async (format, acceptedImage, refusedImage) => {
+    const accepted = buildTag(
+      3,
+      frame(3, 'APIC', apicData(3, 'image/jpeg', 3, 'Front', acceptedImage)),
+    );
+    const refused = buildTag(
+      3,
+      frame(3, 'APIC', apicData(3, 'image/jpeg', 3, 'Front', refusedImage)),
+    );
+
+    await expect(readMp3CoverPicture(readerFor(accepted))).resolves.toEqual({
+      bytes: acceptedImage,
+      format,
+    });
+    await expect(readMp3CoverPicture(readerFor(refused))).resolves.toBeNull();
+  },
+);
+
+test('tries the next candidate when a picture is over the pixel limit', async () => {
+  const fallbackImage = jpegImage(120, 80);
+  const body = concat(
+    frame(3, 'APIC', apicData(3, 'image/jpeg', 3, 'Front', pngImage(4097, 4096))),
+    frame(3, 'APIC', apicData(3, 'image/jpeg', 4, 'Other', fallbackImage)),
+  );
+
+  await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toEqual({
+    bytes: fallbackImage,
+    format: 'jpeg',
+  });
+});
+
+test('refuses a truncated JPEG whose dimensions cannot be read', async () => {
+  const data = apicData(3, 'image/jpeg', 3, 'Front', jpegImage(100, 100).slice(0, -2));
+  const body = frame(3, 'APIC', data);
+
+  await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toBeNull();
+});
+
+test('skips DHT, JPG and DAC markers before the JPEG frame header', async () => {
+  const image = concat(
+    Uint8Array.of(0xff, 0xd8),
+    Uint8Array.of(0xff, 0xc4),
+    uint(4, 2),
+    Uint8Array.of(0, 0),
+    Uint8Array.of(0xff, 0xc8),
+    uint(4, 2),
+    Uint8Array.of(0, 0),
+    Uint8Array.of(0xff, 0xcc),
+    uint(4, 2),
+    Uint8Array.of(0, 0),
+    jpegImage(800, 600).slice(2),
+  );
+  const body = frame(3, 'APIC', apicData(3, 'image/jpeg', 3, 'Front', image));
+
+  await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toEqual({
+    bytes: image,
+    format: 'jpeg',
   });
 });
 
