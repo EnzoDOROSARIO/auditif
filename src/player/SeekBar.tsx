@@ -8,14 +8,15 @@ import {
   useTapGesture,
 } from 'react-native-gesture-handler';
 import { formatPlaybackTime } from './formatPlaybackTime.ts';
+import { clampSeconds, type Seconds } from './seconds.ts';
 
 const DRAG_THRESHOLD = 8;
 
 type SeekBarProps = {
   readonly disabled: boolean;
-  readonly duration: number | null;
-  readonly onSeek: (position: number) => void;
-  readonly position: number;
+  readonly duration: Seconds | null;
+  readonly onSeek: (position: Seconds) => void;
+  readonly position: Seconds;
 };
 
 export function SeekBar({ disabled, duration, onSeek, position }: SeekBarProps) {
@@ -26,7 +27,7 @@ export function SeekBar({ disabled, duration, onSeek, position }: SeekBarProps) 
       return;
     }
     const ratio = Math.min(1, Math.max(0, x / trackWidth.current));
-    onSeek(ratio * duration);
+    onSeek(clampSeconds(ratio * duration, duration));
   };
 
   const tapGesture = useTapGesture({
@@ -55,7 +56,7 @@ export function SeekBar({ disabled, duration, onSeek, position }: SeekBarProps) 
   const gesture = useCompetingGestures(tapGesture, panGesture);
 
   const max = duration ?? 1;
-  const current = duration === null ? position : Math.min(Math.max(position, 0), duration);
+  const current = duration === null ? position : clampSeconds(position, duration);
   const elapsed = duration === null ? '' : formatPlaybackTime(position, duration).elapsed;
   const fillPercentage =
     duration !== null && duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0;
@@ -64,7 +65,7 @@ export function SeekBar({ disabled, duration, onSeek, position }: SeekBarProps) 
     if (disabled || duration === null) {
       return;
     }
-    onSeek(Math.min(duration, Math.max(0, current + seconds)));
+    onSeek(clampSeconds(current + seconds, duration));
   };
 
   return (

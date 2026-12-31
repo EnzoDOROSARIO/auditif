@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, toPromise } from 'xstate';
 import type { RestoredPlayback, SavedPlayback } from '../player/savedPlayback.ts';
 import { fakeFileSystem as fs } from '../tests/fakeFileSystem.ts';
-import { bookId as toBookId, testBook } from '../tests/testBook.ts';
+import { bookId as toBookId, chapterIndex, seconds, testBook } from '../tests/testBook.ts';
 
 vi.mock('expo-file-system', async () => {
   const { fakeFileSystem } = await import('../tests/fakeFileSystem.ts');
@@ -24,16 +24,16 @@ const savedBook = testBook({
 
 const savedPlayback: SavedPlayback = {
   bookId,
-  chapterIndex: 1,
-  duration: 640,
-  position: 125,
+  chapterIndex: chapterIndex(savedBook, 1),
+  duration: seconds(640),
+  position: seconds(125),
 };
 
 const restoredPlayback: RestoredPlayback = {
   book: savedBook,
-  chapterIndex: 1,
-  duration: 640,
-  position: 125,
+  chapterIndex: chapterIndex(savedBook, 1),
+  duration: seconds(640),
+  position: seconds(125),
 };
 
 function addStoredBook(): void {
@@ -86,8 +86,8 @@ test('restores the saved book, chapter, position and duration after a restart', 
 
 test('restores the last save while the previous record stays whole in the other file', async () => {
   addStoredBook();
-  const second = { ...savedPlayback, position: 300 };
-  const third = { ...savedPlayback, position: 420 };
+  const second = { ...savedPlayback, position: seconds(300) };
+  const third = { ...savedPlayback, position: seconds(420) };
   remember(savedPlayback);
   remember(second);
   const previousText = fs.readFile('file:///documents/playback-0.json');
@@ -100,13 +100,13 @@ test('restores the last save while the previous record stays whole in the other 
   );
 
   await startApp();
-  await expect(restore()).resolves.toEqual({ ...restoredPlayback, position: 420 });
+  await expect(restore()).resolves.toEqual({ ...restoredPlayback, position: seconds(420) });
 });
 
 test('restores the previous record when the newest file is cut in the middle', async () => {
   addStoredBook();
   remember(savedPlayback);
-  remember({ ...savedPlayback, position: 300 });
+  remember({ ...savedPlayback, position: seconds(300) });
   const newestText = fs.readFile('file:///documents/playback-0.json') ?? '';
   fs.addFile(
     'file:///documents/playback-0.json',
@@ -121,11 +121,11 @@ test('restores the previous record when the newest file is cut in the middle', a
 test('returns nothing after forgetting even when the older file still holds a position', async () => {
   addStoredBook();
   remember(savedPlayback);
-  remember({ ...savedPlayback, position: 300 });
+  remember({ ...savedPlayback, position: seconds(300) });
   remember(null);
 
   expect(fs.readFile('file:///documents/playback-0.json')).toBe(
-    JSON.stringify({ playback: { ...savedPlayback, position: 300 }, sequence: 2 }),
+    JSON.stringify({ playback: { ...savedPlayback, position: seconds(300) }, sequence: 2 }),
   );
 
   await startApp();
@@ -203,21 +203,42 @@ test('returns nothing when the chapter audio file is gone', async () => {
   await expect(restore()).resolves.toBeNull();
 });
 
-const unusableChanges: ReadonlyArray<readonly [string, Partial<SavedPlayback>]> = [
-  ['a chapter index below zero', { chapterIndex: -1 }],
-  ['a chapter index that is not whole', { chapterIndex: 0.5 }],
-  ['a chapter index past the end', { chapterIndex: 2 }],
-  ['a zero duration', { duration: 0 }],
-  ['a negative duration', { duration: -5 }],
-  ['a position below zero', { position: -1 }],
-  ['a position above the duration', { position: 641 }],
+const unusableChanges: ReadonlyArray<readonly [string, string]> = [
+  [
+    'a chapter index below zero',
+    '{"playback":{"bookId":"book0001","chapterIndex":-1,"duration":640,"position":125},"sequence":1}',
+  ],
+  [
+    'a chapter index that is not whole',
+    '{"playback":{"bookId":"book0001","chapterIndex":0.5,"duration":640,"position":125},"sequence":1}',
+  ],
+  [
+    'a chapter index past the end',
+    '{"playback":{"bookId":"book0001","chapterIndex":2,"duration":640,"position":125},"sequence":1}',
+  ],
+  [
+    'a zero duration',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":0,"position":0},"sequence":1}',
+  ],
+  [
+    'a negative duration',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":-5,"position":0},"sequence":1}',
+  ],
+  [
+    'a position below zero',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":-1},"sequence":1}',
+  ],
+  [
+    'a position above the duration',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":641},"sequence":1}',
+  ],
 ];
 
 test.each(unusableChanges)(
   'returns nothing for a saved playback with %s',
-  async (_name, change) => {
+  async (_name, record) => {
     addStoredBook();
-    remember({ ...savedPlayback, ...change });
+    fs.addFile('file:///documents/playback-1.json', record);
 
     await startApp();
     await expect(restore()).resolves.toBeNull();
@@ -270,7 +291,7 @@ test('returns nothing when both files are unreadable and restores a later save',
 test('stays forgotten after unreadable files become readable at the next opening', async () => {
   addStoredBook();
   remember(savedPlayback);
-  remember({ ...savedPlayback, position: 300 });
+  remember({ ...savedPlayback, position: seconds(300) });
   const firstUri = 'file:///documents/playback-0.json';
   const secondUri = 'file:///documents/playback-1.json';
   fs.state.unreadable.add(firstUri);
@@ -288,7 +309,7 @@ test('stays forgotten after unreadable files become readable at the next opening
 test('a new position saved over unreadable records wins over the old higher sequence', async () => {
   addStoredBook();
   remember(savedPlayback);
-  remember({ ...savedPlayback, position: 300 });
+  remember({ ...savedPlayback, position: seconds(300) });
   const firstUri = 'file:///documents/playback-0.json';
   const secondUri = 'file:///documents/playback-1.json';
   fs.state.unreadable.add(firstUri);
@@ -296,11 +317,11 @@ test('a new position saved over unreadable records wins over the old higher sequ
 
   await startApp();
   await expect(restore()).resolves.toBeNull();
-  remember({ ...savedPlayback, position: 420 });
+  remember({ ...savedPlayback, position: seconds(420) });
   fs.state.unreadable.clear();
 
   await startApp();
-  await expect(restore()).resolves.toEqual({ ...restoredPlayback, position: 420 });
+  await expect(restore()).resolves.toEqual({ ...restoredPlayback, position: seconds(420) });
 });
 
 test('writes the record to the other file when the first write fails', async () => {
@@ -320,13 +341,13 @@ test('writes the record to the other file when the first write fails', async () 
 
 test('restores a playback saved before the duration is known', async () => {
   addStoredBook();
-  remember({ ...savedPlayback, duration: null, position: 0 });
+  remember({ ...savedPlayback, duration: null, position: seconds(0) });
 
   await startApp();
   await expect(restore()).resolves.toEqual({
     ...restoredPlayback,
     duration: null,
-    position: 0,
+    position: seconds(0),
   });
 });
 
@@ -347,13 +368,13 @@ const literalStoredPlaybacks: ReadonlyArray<readonly [string, string, string, Re
     'unknown duration in the first file',
     'playback-0.json',
     '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":null,"position":0},"sequence":1}',
-    { ...restoredPlayback, duration: null, position: 0 },
+    { ...restoredPlayback, duration: null, position: seconds(0) },
   ],
   [
     'unknown duration in the second file',
     'playback-1.json',
     '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":null,"position":0},"sequence":1}',
-    { ...restoredPlayback, duration: null, position: 0 },
+    { ...restoredPlayback, duration: null, position: seconds(0) },
   ],
 ];
 
@@ -378,7 +399,7 @@ test('loads the newest literal playback file', async () => {
     '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":300},"sequence":2}',
   );
 
-  await expect(restore()).resolves.toEqual({ ...restoredPlayback, position: 300 });
+  await expect(restore()).resolves.toEqual({ ...restoredPlayback, position: seconds(300) });
 });
 
 const damagedLiteralRecords: ReadonlyArray<readonly [string, string]> = [

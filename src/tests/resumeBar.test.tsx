@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import type { AudioCommand, AudioEvent, AudioInput } from '../player/audioProtocol.ts';
 import { fakeFileSystem as fs } from './fakeFileSystem.ts';
-import type { PlainAudioEvent } from './plainAudioEvent.ts';
+import { toAudioEvent, type PlainAudioEvent } from './plainAudioEvent.ts';
 import { singularId } from './singularId.ts';
 
 type Route = { readonly params: Record<string, string>; readonly pathname: string };
@@ -293,7 +293,7 @@ function sendAudio(event: PlainAudioEvent): void {
     throw new Error('No audio actor is running');
   }
   act(() => {
-    current.sendBack(event);
+    current.sendBack(toAudioEvent(event));
   });
 }
 

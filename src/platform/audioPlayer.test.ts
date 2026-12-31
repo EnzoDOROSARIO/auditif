@@ -11,6 +11,8 @@ import { AppState, Platform } from 'react-native';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, setup, types, waitFor } from 'xstate';
 import type { AudioEvent, AudioInput } from '../player/audioProtocol.ts';
+import type { Seconds } from '../player/seconds.ts';
+import { fileUri, seconds } from '../tests/testBook.ts';
 
 const audioMock = vi.hoisted(() => {
   type StatusListener = (status: AudioStatus) => void;
@@ -186,7 +188,7 @@ function makeStatus(overrides: Partial<AudioStatus> = {}): AudioStatus {
 
 type HarnessContext = {
   events: Array<AudioEvent>;
-  progress: Array<{ duration: number; position: number }>;
+  progress: Array<{ duration: Seconds; position: Seconds }>;
   received: Array<AudioEvent>;
 };
 
@@ -209,14 +211,26 @@ function setPlatform(os: 'android' | 'ios' | 'web'): void {
   Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
 }
 
-function makeInput(uri: string, overrides: Partial<AudioInput> = {}): AudioInput {
+type PlainInputOverrides = {
+  readonly artworkUri?: string | null;
+  readonly isLastTrack?: boolean;
+  readonly startPosition?: number;
+  readonly title?: string;
+};
+
+function makeInput(uri: string, overrides: PlainInputOverrides = {}): AudioInput {
+  const {
+    artworkUri = null,
+    isLastTrack = false,
+    startPosition = 0,
+    title = 'The Quiet Library',
+  } = overrides;
   return {
-    artworkUri: null,
-    isLastTrack: false,
-    startPosition: 0,
-    title: 'The Quiet Library',
-    uri,
-    ...overrides,
+    artworkUri: artworkUri === null ? null : fileUri(artworkUri),
+    isLastTrack,
+    startPosition: seconds(startPosition),
+    title,
+    uri: fileUri(uri),
   };
 }
 
@@ -230,9 +244,9 @@ function createHarness(audioLogic: AudioLogic, input: AudioInput) {
         'audio.fileMissing': types<Record<string, never>>(),
         'audio.finished': types<Record<string, never>>(),
         'audio.loaded': types<Record<string, never>>(),
-        'audio.progress': types<{ duration: number; position: number }>(),
+        'audio.progress': types<{ duration: Seconds; position: Seconds }>(),
         'audio.resumedFromNotification': types<Record<string, never>>(),
-        'audio.seeked': types<{ position: number }>(),
+        'audio.seeked': types<{ position: Seconds }>(),
         'audio.started': types<Record<string, never>>(),
         'audio.stopped': types<Record<string, never>>(),
       },
@@ -284,7 +298,7 @@ function lastPlayer(): FakePlayer {
 }
 
 function audioChild(actor: ReturnType<typeof createHarness>) {
-  const child = actor.getSnapshot().children.audio;
+  const child = actor.getSnapshot().children['audio'];
   if (!child) {
     throw new Error('Audio actor was not invoked');
   }
@@ -474,7 +488,7 @@ test('sends play and pause commands to the player', async () => {
   const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
-  const child = actor.getSnapshot().children.audio;
+  const child = actor.getSnapshot().children['audio'];
   if (!child) {
     throw new Error('Audio actor was not invoked');
   }
@@ -668,7 +682,7 @@ test('sets the sound mode once before the first play', async () => {
       shouldPlayInBackground: true,
     },
   ]);
-  const firstChild = first.getSnapshot().children.audio;
+  const firstChild = first.getSnapshot().children['audio'];
   if (!firstChild) {
     throw new Error('Audio actor was not invoked');
   }
@@ -680,7 +694,7 @@ test('sets the sound mode once before the first play', async () => {
   second.start();
   const secondPlayer = lastPlayer();
   expect(audioMock.state.modeCalls).toHaveLength(1);
-  const secondChild = second.getSnapshot().children.audio;
+  const secondChild = second.getSnapshot().children['audio'];
   if (!secondChild) {
     throw new Error('Audio actor was not invoked');
   }
@@ -705,7 +719,7 @@ test('still plays when setting the sound mode fails', async () => {
   const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
-  const child = actor.getSnapshot().children.audio;
+  const child = actor.getSnapshot().children['audio'];
   if (!child) {
     throw new Error('Audio actor was not invoked');
   }
@@ -726,7 +740,7 @@ test('tries setting the sound mode again after a failure', async () => {
   const first = createHarness(audioLogic, makeInput(uri));
   first.start();
   const firstPlayer = lastPlayer();
-  const firstChild = first.getSnapshot().children.audio;
+  const firstChild = first.getSnapshot().children['audio'];
   if (!firstChild) {
     throw new Error('Audio actor was not invoked');
   }
@@ -739,7 +753,7 @@ test('tries setting the sound mode again after a failure', async () => {
   const second = createHarness(audioLogic, makeInput(uri));
   second.start();
   const secondPlayer = lastPlayer();
-  const secondChild = second.getSnapshot().children.audio;
+  const secondChild = second.getSnapshot().children['audio'];
   if (!secondChild) {
     throw new Error('Audio actor was not invoked');
   }
@@ -762,7 +776,7 @@ test('does not start sound when paused while the sound setup is pending', async 
   const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
-  const child = actor.getSnapshot().children.audio;
+  const child = actor.getSnapshot().children['audio'];
   if (!child) {
     throw new Error('Audio actor was not invoked');
   }
@@ -784,7 +798,7 @@ test('stopping the actor while playing pauses the player immediately', async () 
   const actor = createHarness(audioLogic, makeInput(uri));
   actor.start();
   const player = lastPlayer();
-  const child = actor.getSnapshot().children.audio;
+  const child = actor.getSnapshot().children['audio'];
   if (!child) {
     throw new Error('Audio actor was not invoked');
   }
@@ -955,6 +969,23 @@ test('sends floored progress for finite current time and duration', async () => 
   actor.stop();
 });
 
+test('clamps negative finite status times to zero after flooring', async () => {
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri));
+  actor.start();
+  const player = lastPlayer();
+
+  player.emit(makeStatus({ currentTime: -1.2, duration: -3.4, isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.context.progress.length === 1, {
+    timeout: 1000,
+  });
+
+  expect(actor.getSnapshot().context.progress).toEqual([{ duration: 0, position: 0 }]);
+  actor.stop();
+});
+
 test('sends progress while backgrounded and playing', async () => {
   const uri = 'file:///book/001.mp3';
   fsMock.state.existing.add(uri);
@@ -1017,7 +1048,7 @@ test('seeks the player and sends audio.seeked when the promise resolves without 
   const gate = deferred();
   player.seekHandler = () => gate.promise;
 
-  audioChild(actor).send({ position: 42.5, type: 'audio.seek' });
+  audioChild(actor).send({ position: seconds(42.5), type: 'audio.seek' });
   await vi.waitFor(() => {
     expect(player.seekCalls).toEqual([42.5]);
   });
@@ -1043,7 +1074,7 @@ test('sends audio.seeked when the seek promise rejects', async () => {
   const player = lastPlayer();
   player.seekHandler = () => Promise.reject(new Error('seek failed'));
 
-  audioChild(actor).send({ position: 10, type: 'audio.seek' });
+  audioChild(actor).send({ position: seconds(10), type: 'audio.seek' });
   await waitFor(actor, (snapshot) => snapshot.context.events.length === 1, {
     timeout: 1000,
   });
@@ -1063,7 +1094,7 @@ test('does not send audio.seeked after the actor was stopped', async () => {
   const gate = deferred();
   player.seekHandler = () => gate.promise;
 
-  audioChild(actor).send({ position: 12, type: 'audio.seek' });
+  audioChild(actor).send({ position: seconds(12), type: 'audio.seek' });
   await vi.waitFor(() => {
     expect(player.seekCalls).toEqual([12]);
   });
@@ -1383,7 +1414,7 @@ test('uses exact tolerances for every seek', async () => {
     timeout: 1000,
   });
 
-  audioChild(actor).send({ position: 42.5, type: 'audio.seek' });
+  audioChild(actor).send({ position: seconds(42.5), type: 'audio.seek' });
   await waitFor(actor, (snapshot) => snapshot.context.received.length === 3, {
     timeout: 1000,
   });

@@ -1,8 +1,15 @@
 import { createAsyncLogic, createCallbackLogic, setup, types } from 'xstate';
-import type { SnapshotFrom } from 'xstate';
+import type { ActorRefFrom, SnapshotFrom } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import {
+  chapterAt,
+  firstChapterIndex,
+  nextChapterIndex,
+  type ChapterIndex,
+} from '../books/ChapterIndex.ts';
 import type { AudioCommand, AudioInput } from './audioProtocol.ts';
 import type { RestoredPlayback } from './savedPlayback.ts';
+import { clampSeconds, noSeconds, type Seconds } from './seconds.ts';
 
 type NoPayload = Record<never, never>;
 
@@ -18,58 +25,58 @@ const audio = createCallbackLogic<AudioCommand, AudioInput>({
   },
 });
 
-function clampPosition(position: number, duration: number | null): number {
-  return Math.max(0, Math.min(position, duration ?? position));
-}
-
 const nothingPlayingContext = {
   book: null,
-  chapterIndex: 0,
+  chapterIndex: firstChapterIndex,
   duration: null,
-  position: 0,
+  position: noSeconds,
 };
 
 export const playerMachine = setup({
   actors: { audio, restorePlayback },
   delays: { seekDebounce: 250 },
   schemas: {
+    children: {
+      audio: types<ActorRefFrom<typeof audio>>(),
+      restorePlayback: types<ActorRefFrom<typeof restorePlayback>>(),
+    },
     context: types<{
       book: Book | null;
-      chapterIndex: number;
-      duration: number | null;
-      position: number;
+      chapterIndex: ChapterIndex;
+      duration: Seconds | null;
+      position: Seconds;
     }>(),
     events: {
       'audio.failed': types<NoPayload>(),
       'audio.fileMissing': types<NoPayload>(),
       'audio.finished': types<NoPayload>(),
       'audio.loaded': types<NoPayload>(),
-      'audio.progress': types<{ duration: number; position: number }>(),
+      'audio.progress': types<{ duration: Seconds; position: Seconds }>(),
       'audio.resumedFromNotification': types<NoPayload>(),
-      'audio.seeked': types<{ position: number }>(),
+      'audio.seeked': types<{ position: Seconds }>(),
       'audio.started': types<NoPayload>(),
       'audio.stopped': types<NoPayload>(),
-      'chapter.opened': types<{ book: Book; chapterIndex: number }>(),
+      'chapter.opened': types<{ book: Book; chapterIndex: ChapterIndex }>(),
       closed: types<NoPayload>(),
       pause: types<NoPayload>(),
       play: types<NoPayload>(),
       retry: types<NoPayload>(),
-      'seekBar.dragged': types<{ position: number }>(),
+      'seekBar.dragged': types<{ position: Seconds }>(),
       'skipButton.pressed': types<{ seconds: -15 | 15 }>(),
     },
   },
   states: {
     fileMissing: {
-      schemas: { context: types<{ book: Book; chapterIndex: number }>() },
+      schemas: { context: types<{ book: Book; chapterIndex: ChapterIndex }>() },
     },
     finished: {
-      schemas: { context: types<{ book: Book; chapterIndex: number }>() },
+      schemas: { context: types<{ book: Book; chapterIndex: ChapterIndex }>() },
     },
     nothingPlaying: {
       schemas: { context: types<{ book: null }>() },
     },
     openChapter: {
-      schemas: { context: types<{ book: Book; chapterIndex: number }>() },
+      schemas: { context: types<{ book: Book; chapterIndex: ChapterIndex }>() },
       states: {
         playback: {
           initial: 'opening',
@@ -95,7 +102,7 @@ export const playerMachine = setup({
       type: 'parallel',
     },
     playbackFailed: {
-      schemas: { context: types<{ book: Book; chapterIndex: number }>() },
+      schemas: { context: types<{ book: Book; chapterIndex: ChapterIndex }>() },
     },
     restoring: {
       schemas: { context: types<{ book: null }>() },
@@ -104,9 +111,9 @@ export const playerMachine = setup({
 }).createMachine({
   context: {
     book: null,
-    chapterIndex: 0,
+    chapterIndex: firstChapterIndex,
     duration: null,
-    position: 0,
+    position: noSeconds,
   },
   initial: 'restoring',
   on: {
@@ -115,7 +122,7 @@ export const playerMachine = setup({
         book: event.book,
         chapterIndex: event.chapterIndex,
         duration: null,
-        position: 0,
+        position: noSeconds,
       },
       target: '.openChapter.playback.starting',
     }),
@@ -131,7 +138,11 @@ export const playerMachine = setup({
     finished: {
       on: {
         play: {
-          context: { chapterIndex: 0, duration: null, position: 0 },
+          context: {
+            chapterIndex: firstChapterIndex,
+            duration: null,
+            position: noSeconds,
+          },
           target: 'openChapter.playback.starting',
         },
       },
@@ -142,10 +153,10 @@ export const playerMachine = setup({
         id: 'audio',
         input: ({ context }) => ({
           artworkUri: context.book.coverUri,
-          isLastTrack: context.chapterIndex === context.book.chapters.length - 1,
+          isLastTrack: nextChapterIndex(context.book, context.chapterIndex) === null,
           startPosition: context.position,
           title: context.book.title,
-          uri: context.book.chapters[context.chapterIndex].uri,
+          uri: chapterAt(context.book, context.chapterIndex).uri,
         }),
         src: 'audio',
       },
@@ -172,10 +183,10 @@ export const playerMachine = setup({
           ) {
             return;
           }
-          const nextIndex = context.chapterIndex + 1;
-          if (nextIndex < context.book.chapters.length) {
+          const nextIndex = nextChapterIndex(context.book, context.chapterIndex);
+          if (nextIndex !== null) {
             return {
-              context: { chapterIndex: nextIndex, duration: null, position: 0 },
+              context: { chapterIndex: nextIndex, duration: null, position: noSeconds },
               reenter: true,
               target: paused ? '.playback.opening' : '.playback.starting',
             };
@@ -250,7 +261,7 @@ export const playerMachine = setup({
               if (context.duration === null) {
                 return;
               }
-              const position = clampPosition(context.position + event.seconds, context.duration);
+              const position = clampSeconds(context.position + event.seconds, context.duration);
               enq.sendTo(children.audio, { position, type: 'audio.seek' });
               return { context: { position }, target: '.seeking' };
             },
@@ -265,7 +276,7 @@ export const playerMachine = setup({
               },
               on: {
                 'seekBar.dragged': ({ context, event }) => ({
-                  context: { position: clampPosition(event.position, context.duration) },
+                  context: { position: clampSeconds(event.position, context.duration) },
                   reenter: true,
                   target: 'dragging',
                 }),
@@ -276,11 +287,11 @@ export const playerMachine = setup({
                 'audio.progress': ({ event }) => ({
                   context: {
                     duration: event.duration,
-                    position: clampPosition(event.position, event.duration),
+                    position: clampSeconds(event.position, event.duration),
                   },
                 }),
                 'seekBar.dragged': ({ context, event }) => ({
-                  context: { position: clampPosition(event.position, context.duration) },
+                  context: { position: clampSeconds(event.position, context.duration) },
                   target: 'dragging',
                 }),
               },
@@ -293,7 +304,7 @@ export const playerMachine = setup({
                   }
                 },
                 'seekBar.dragged': ({ context, event }) => ({
-                  context: { position: clampPosition(event.position, context.duration) },
+                  context: { position: clampSeconds(event.position, context.duration) },
                   target: 'dragging',
                 }),
               },
@@ -305,7 +316,7 @@ export const playerMachine = setup({
                     return {
                       context: {
                         duration: event.duration,
-                        position: clampPosition(event.position, event.duration),
+                        position: clampSeconds(event.position, event.duration),
                       },
                       target: 'following',
                     };

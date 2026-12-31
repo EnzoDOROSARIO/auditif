@@ -7,9 +7,9 @@ import skipForward15Image from '../../assets/skip-forward-15.png';
 import type { Book } from '../books/Book.ts';
 import type { Callable } from '../tests/isCallable.ts';
 import { isCallable } from '../tests/isCallable.ts';
-import type { PlainAudioEvent } from '../tests/plainAudioEvent.ts';
+import { toAudioEvent, type PlainAudioEvent } from '../tests/plainAudioEvent.ts';
 import { renderScreen } from '../tests/renderScreen.tsx';
-import { chapterOf, testBook } from '../tests/testBook.ts';
+import { chapterIndex as toChapterIndex, chapterOf, seconds, testBook } from '../tests/testBook.ts';
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
 import { playerMachine } from './playerMachine.ts';
 import { PlayerScreen } from './PlayerScreen.tsx';
@@ -94,15 +94,15 @@ type FakeAudio = ReturnType<typeof createFakeAudio>;
 
 function sendAudio(audio: FakeAudio, event: PlainAudioEvent) {
   act(() => {
-    audio.send(event);
+    audio.send(toAudioEvent(event));
   });
 }
 
 const restoredPlayback: RestoredPlayback = {
   book,
-  chapterIndex: 1,
-  duration: 250,
-  position: 75,
+  chapterIndex: toChapterIndex(book, 1),
+  duration: seconds(250),
+  position: seconds(75),
 };
 
 function createPlayerActor(
@@ -130,7 +130,11 @@ function renderPlayer({
     run: async () => null,
   });
   const actor = createPlayerActor(audio, restorePlayback);
-  actor.send({ book: bookToOpen, chapterIndex, type: 'chapter.opened' });
+  actor.send({
+    book: bookToOpen,
+    chapterIndex: toChapterIndex(bookToOpen, chapterIndex),
+    type: 'chapter.opened',
+  });
   const screen = renderScreen(<PlayerScreen onBack={onBack} player={actor} />);
 
   return { ...screen, actor, audio };
@@ -1137,7 +1141,7 @@ test('mounting and unmounting on a playing actor changes neither its state nor i
     run: async () => null,
   });
   const actor = createPlayerActor(audio, restorePlayback);
-  actor.send({ book, chapterIndex: 0, type: 'chapter.opened' });
+  actor.send({ book, chapterIndex: toChapterIndex(book, 0), type: 'chapter.opened' });
   actor.send({ type: 'audio.loaded' });
   const before = actor.getSnapshot();
   expect(before.matches({ openChapter: { playback: 'playing' } })).toBe(true);

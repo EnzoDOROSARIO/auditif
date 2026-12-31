@@ -1,8 +1,8 @@
 import { expect, test, vi } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
-import type { PlainAudioEvent } from '../tests/plainAudioEvent.ts';
-import { chapterOf, testBook } from '../tests/testBook.ts';
+import { toAudioEvent, type PlainAudioEvent } from '../tests/plainAudioEvent.ts';
+import { chapterIndex as toChapterIndex, chapterOf, seconds, testBook } from '../tests/testBook.ts';
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
 import { playerMachine } from './playerMachine.ts';
 import type { RestoredPlayback } from './savedPlayback.ts';
@@ -35,9 +35,9 @@ const threeThirdUri = chapterOf(threeChapterBook, 2).uri;
 
 const restoredPlayback: RestoredPlayback = {
   book,
-  chapterIndex: 1,
-  duration: 250,
-  position: 75,
+  chapterIndex: toChapterIndex(book, 1),
+  duration: seconds(250),
+  position: seconds(75),
 };
 
 type RestoreOutcome = RestoredPlayback | null | Error | Promise<RestoredPlayback | null>;
@@ -117,12 +117,16 @@ function startPlayer(restore: RestoreOutcome = null) {
 type Player = ReturnType<typeof startPlayer>;
 
 function sendAudio(player: Player, event: PlainAudioEvent): void {
-  player.actor.send(event);
+  player.actor.send(toAudioEvent(event));
 }
 
 async function openBook(bookToOpen: Book = book, chapterIndex = 0) {
   const player = startPlayer();
-  player.actor.send({ book: bookToOpen, chapterIndex, type: 'chapter.opened' });
+  player.actor.send({
+    book: bookToOpen,
+    chapterIndex: toChapterIndex(bookToOpen, chapterIndex),
+    type: 'chapter.opened',
+  });
   return player;
 }
 
@@ -678,7 +682,7 @@ test('starts with an unknown duration and follows the first positive progress', 
   expect(player.actor.getSnapshot().context.position).toBe(0);
   expect(player.actor.getSnapshot().context.duration).toBeNull();
 
-  player.actor.send({ position: 5, type: 'seekBar.dragged' });
+  player.actor.send({ position: seconds(5), type: 'seekBar.dragged' });
   sendAudio(player, { duration: 0, position: 5, type: 'audio.progress' });
   expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'waitingForAudio' } })).toBe(
     true,
@@ -710,7 +714,7 @@ test('progress past the duration is held at the duration and fractional drags ar
 
   vi.useFakeTimers();
   try {
-    player.actor.send({ position: 12.75, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(12.75), type: 'seekBar.dragged' });
     expect(player.actor.getSnapshot().context.position).toBe(12.75);
     vi.advanceTimersByTime(250);
     expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([
@@ -723,7 +727,7 @@ test('progress past the duration is held at the duration and fractional drags ar
 
 test('ignores seek bar drags before the duration is known and after the last chapter', async () => {
   const player = await openBook();
-  player.actor.send({ position: 30, type: 'seekBar.dragged' });
+  player.actor.send({ position: seconds(30), type: 'seekBar.dragged' });
   expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'waitingForAudio' } })).toBe(
     true,
   );
@@ -740,7 +744,7 @@ test('ignores seek bar drags before the duration is known and after the last cha
   expect(player.actor.getSnapshot().context.position).toBe(100);
 
   const commandsBefore = player.audio.commands.length;
-  player.actor.send({ position: 40, type: 'seekBar.dragged' });
+  player.actor.send({ position: seconds(40), type: 'seekBar.dragged' });
   vi.useFakeTimers();
   try {
     vi.advanceTimersByTime(300);
@@ -756,7 +760,7 @@ test('dragging follows the value, ignores progress, and seeks to the last value 
   const player = await openAtSeekBar(10, 100);
   vi.useFakeTimers();
   try {
-    player.actor.send({ position: 40, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(40), type: 'seekBar.dragged' });
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
     expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
     expect(player.actor.getSnapshot().context.position).toBe(40);
@@ -766,7 +770,7 @@ test('dragging follows the value, ignores progress, and seeks to the last value 
     expect(player.actor.getSnapshot().context.duration).toBe(100);
 
     vi.advanceTimersByTime(200);
-    player.actor.send({ position: 55, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(55), type: 'seekBar.dragged' });
     expect(player.actor.getSnapshot().context.position).toBe(55);
     expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
 
@@ -806,7 +810,7 @@ for (const substate of ['paused', 'playing'] as const) {
     const commandsBefore = player.audio.commands.length;
     vi.useFakeTimers();
     try {
-      player.actor.send({ position: 30, type: 'seekBar.dragged' });
+      player.actor.send({ position: seconds(30), type: 'seekBar.dragged' });
       vi.advanceTimersByTime(250);
 
       expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(
@@ -836,11 +840,11 @@ test('dragging while seeking starts a new delay and ignores audio.seeked while d
   const player = await openAtSeekBar(10, 100);
   vi.useFakeTimers();
   try {
-    player.actor.send({ position: 30, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(30), type: 'seekBar.dragged' });
     vi.advanceTimersByTime(250);
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
 
-    player.actor.send({ position: 60, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(60), type: 'seekBar.dragged' });
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
     expect(player.actor.getSnapshot().context.position).toBe(60);
 
@@ -865,7 +869,7 @@ test('an audio.seeked for another position keeps seeking', async () => {
   const player = await openAtSeekBar(10, 100);
   vi.useFakeTimers();
   try {
-    player.actor.send({ position: 55, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(55), type: 'seekBar.dragged' });
     vi.advanceTimersByTime(250);
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
 
@@ -881,7 +885,7 @@ test('a drag to the end seeks to the duration and the next chapter starts empty'
   const player = await openAtSeekBar(10, 100);
   vi.useFakeTimers();
   try {
-    player.actor.send({ position: 100, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(100), type: 'seekBar.dragged' });
     vi.advanceTimersByTime(250);
     expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([
       { position: 100, type: 'audio.seek', uri: firstUri },
@@ -904,7 +908,7 @@ test('changing chapter during the delay drops the pending jump and ignores later
   const player = await openAtSeekBar(10, 100);
   vi.useFakeTimers();
   try {
-    player.actor.send({ position: 80, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(80), type: 'seekBar.dragged' });
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
     vi.advanceTimersByTime(200);
 
@@ -917,7 +921,7 @@ test('changing chapter during the delay drops the pending jump and ignores later
     expect(next.context.duration).toBeNull();
 
     vi.advanceTimersByTime(300);
-    player.actor.send({ position: 20, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(20), type: 'seekBar.dragged' });
     vi.advanceTimersByTime(300);
     expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
     expect(player.actor.getSnapshot().context.position).toBe(0);
@@ -930,7 +934,7 @@ test('leaving the player during the delay drops the pending jump', async () => {
   const player = await openAtSeekBar(10, 100);
   vi.useFakeTimers();
   try {
-    player.actor.send({ position: 80, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(80), type: 'seekBar.dragged' });
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
 
     player.actor.stop();
@@ -948,7 +952,7 @@ test('finishes the last chapter at the total duration and play restarts at zero 
   sendAudio(player, { duration: 250, position: 25, type: 'audio.progress' });
   vi.useFakeTimers();
   try {
-    player.actor.send({ position: 80, type: 'seekBar.dragged' });
+    player.actor.send({ position: seconds(80), type: 'seekBar.dragged' });
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
 
     sendAudio(player, { type: 'audio.finished' });
@@ -1080,7 +1084,7 @@ test('chapter.opened on the playing chapter stops the old audio and starts a new
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
 
-  player.actor.send({ book, chapterIndex: 0, type: 'chapter.opened' });
+  player.actor.send({ book, chapterIndex: toChapterIndex(book, 0), type: 'chapter.opened' });
   const snapshot = player.actor.getSnapshot();
   expect(snapshot.matches({ openChapter: { playback: 'starting' } })).toBe(true);
   expect(snapshot.context.position).toBe(0);
@@ -1106,7 +1110,11 @@ test('chapter.opened during restoring wins over the saved playback', async () =>
   const player = startPlayer(pendingRestore);
   expect(player.actor.getSnapshot().matches('restoring')).toBe(true);
 
-  player.actor.send({ book: threeChapterBook, chapterIndex: 2, type: 'chapter.opened' });
+  player.actor.send({
+    book: threeChapterBook,
+    chapterIndex: toChapterIndex(threeChapterBook, 2),
+    type: 'chapter.opened',
+  });
   const opened = player.actor.getSnapshot();
   expect(opened.matches({ openChapter: { playback: 'starting' } })).toBe(true);
   expect(opened.context.chapterIndex).toBe(2);
@@ -1211,7 +1219,7 @@ for (const substate of ['playing', 'paused'] as const) {
 test('skip and drag do nothing while waiting for audio with a saved duration', async () => {
   const player = await openRestored();
   player.actor.send({ seconds: 15, type: 'skipButton.pressed' });
-  player.actor.send({ position: 100, type: 'seekBar.dragged' });
+  player.actor.send({ position: seconds(100), type: 'seekBar.dragged' });
   const waiting = player.actor.getSnapshot();
   expect(waiting.matches({ openChapter: { seekBar: 'waitingForAudio' } })).toBe(true);
   expect(waiting.context.position).toBe(75);

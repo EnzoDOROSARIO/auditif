@@ -6,6 +6,7 @@ import { BookCover } from '../ui/BookCover.tsx';
 import colors from '../ui/colors.ts';
 import { formatTimeLeft } from './formatTimeLeft.ts';
 import { resumeBarMaxHeight } from './resumeBarMaxHeight.ts';
+import type { Seconds } from './seconds.ts';
 
 type ResumeBarProps = {
   readonly chapterName: string;
@@ -14,7 +15,7 @@ type ResumeBarProps = {
   readonly onOpenPlayer: () => void;
   readonly onPause: () => void;
   readonly onPlay: () => void;
-  readonly secondsLeft: number | null;
+  readonly secondsLeft: Seconds | null;
   readonly status: 'fileMissing' | 'paused' | 'playbackFailed' | 'playing';
 };
 

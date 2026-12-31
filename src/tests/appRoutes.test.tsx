@@ -15,7 +15,7 @@ import { playerMachine } from '../player/playerMachine.ts';
 import type { RestoredPlayback } from '../player/savedPlayback.ts';
 import { renderScreen } from './renderScreen.tsx';
 import { singularId } from './singularId.ts';
-import { chapterOf, testBook } from './testBook.ts';
+import { chapterIndex, chapterOf, seconds, testBook } from './testBook.ts';
 
 const routerMock = vi.hoisted(() => ({
   back: vi.fn<ImperativeRouter['back']>(),
@@ -109,9 +109,9 @@ const book: Book = testBook({
 
 const restoredPlayback: RestoredPlayback = {
   book,
-  chapterIndex: 1,
-  duration: 300,
-  position: 45,
+  chapterIndex: chapterIndex(book, 1),
+  duration: seconds(300),
+  position: seconds(45),
 };
 
 function renderScreenWithPlayer(element: ReactElement, restored: RestoredPlayback | null = null) {
@@ -218,9 +218,9 @@ test('the resume bar shows the cover of the playing book, not of the open book',
   storageState.loadBook = async () => pageBook;
   const screen = renderScreenWithPlayer(<ChaptersRoute />, {
     book: playingBook,
-    chapterIndex: 0,
-    duration: 300,
-    position: 45,
+    chapterIndex: chapterIndex(playingBook, 0),
+    duration: seconds(300),
+    position: seconds(45),
   });
 
   await screen.findByRole('heading', { name: pageBook.title });

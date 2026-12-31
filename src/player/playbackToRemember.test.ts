@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
-import { testBook } from '../tests/testBook.ts';
+import { chapterIndex as toChapterIndex, seconds, testBook } from '../tests/testBook.ts';
 import type { AudioCommand, AudioInput } from './audioProtocol.ts';
 import { playbackToRemember } from './playbackToRemember.ts';
 import { playerMachine } from './playerMachine.ts';
@@ -28,15 +28,15 @@ function createMachine(restore: RestoredPlayback | null = null) {
   return playerMachine.provide({ actors: { audio, restorePlayback } });
 }
 
-function openChapter(chapterIndex = 0, restore: RestoredPlayback | null = null) {
+function openChapter(position = 0, restore: RestoredPlayback | null = null) {
   const actor = createActor(createMachine(restore)).start();
-  actor.send({ book, chapterIndex, type: 'chapter.opened' });
+  actor.send({ book, chapterIndex: toChapterIndex(book, position), type: 'chapter.opened' });
   return actor;
 }
 
 test('remembers an open chapter with a known duration', () => {
   const actor = openChapter();
-  actor.send({ duration: 100, position: 40, type: 'audio.progress' });
+  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
   expect(playbackToRemember(actor.getSnapshot())).toEqual({
     bookId: book.id,
     chapterIndex: 0,
@@ -49,9 +49,9 @@ test('remembers a restored chapter whose duration is known before audio progress
   const actor = createActor(
     createMachine({
       book,
-      chapterIndex: 1,
-      duration: 250,
-      position: 75,
+      chapterIndex: toChapterIndex(book, 1),
+      duration: seconds(250),
+      position: seconds(75),
     }),
   ).start();
   await waitFor(actor, (snapshot) => snapshot.matches('openChapter'), { timeout: 1000 });
@@ -98,14 +98,14 @@ test('remembers an open chapter before the duration is known', () => {
 
 test('leaves the saved playback alone while dragging the seek bar', () => {
   const actor = openChapter();
-  actor.send({ duration: 100, position: 40, type: 'audio.progress' });
-  actor.send({ position: 20, type: 'seekBar.dragged' });
+  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
+  actor.send({ position: seconds(20), type: 'seekBar.dragged' });
   expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
 });
 
 test('leaves the saved playback alone in fileMissing', () => {
   const actor = openChapter();
-  actor.send({ duration: 100, position: 40, type: 'audio.progress' });
+  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
   actor.send({ type: 'audio.fileMissing' });
   expect(actor.getSnapshot().matches('fileMissing')).toBe(true);
   expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
@@ -113,7 +113,7 @@ test('leaves the saved playback alone in fileMissing', () => {
 
 test('leaves the saved playback alone in playbackFailed', () => {
   const actor = openChapter();
-  actor.send({ duration: 100, position: 40, type: 'audio.progress' });
+  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
   actor.send({ type: 'audio.failed' });
   expect(actor.getSnapshot().matches('playbackFailed')).toBe(true);
   expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();

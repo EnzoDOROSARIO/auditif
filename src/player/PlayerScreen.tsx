@@ -13,6 +13,7 @@ import {
 import type { ActorRefFrom } from 'xstate';
 import skipBack15Image from '../../assets/skip-back-15.png';
 import skipForward15Image from '../../assets/skip-forward-15.png';
+import { chapterAt } from '../books/ChapterIndex.ts';
 import { BookCover } from '../ui/BookCover.tsx';
 import colors from '../ui/colors.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
@@ -118,7 +119,7 @@ function PlayerSheet({ onBack, player }: PlayerScreenProps) {
   const snapshot = useSelector(player, (current) => current);
   const book = snapshot.context.book;
   const coverUri = book?.coverUri ?? null;
-  const chapter = book?.chapters[snapshot.context.chapterIndex] ?? null;
+  const chapter = book === null ? null : chapterAt(book, snapshot.context.chapterIndex);
   const isPause = showsPauseButton(snapshot);
   const duration = snapshot.context.duration;
   const position = snapshot.context.position;

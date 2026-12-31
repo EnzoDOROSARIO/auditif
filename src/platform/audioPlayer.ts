@@ -9,6 +9,7 @@ import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { createCallbackLogic } from 'xstate';
 import type { AudioCommand, AudioInput } from '../player/audioProtocol.ts';
+import { clampSeconds } from '../player/seconds.ts';
 
 // Native status updates keep arriving in background, where Android pauses JS timers.
 const handoverSeconds = 5;
@@ -98,7 +99,7 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
           const loadedDuration = status.duration;
           const target =
             Number.isFinite(loadedDuration) && loadedDuration > 0
-              ? Math.max(0, Math.min(startPosition, Math.floor(loadedDuration) - 1))
+              ? clampSeconds(Math.min(startPosition, Math.floor(loadedDuration) - 1), startPosition)
               : startPosition;
           void player.seekTo(target, 0, 0).then(
             () => {
@@ -110,7 +111,7 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
               const duration = latestStatus?.duration;
               if (duration !== undefined && Number.isFinite(duration) && duration > 0) {
                 sendBack({
-                  duration: Math.floor(duration),
+                  duration: clampSeconds(Math.floor(duration), null),
                   position: target,
                   type: 'audio.progress',
                 });
@@ -156,8 +157,8 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
         Number.isFinite(status.duration)
       ) {
         sendBack({
-          duration: Math.floor(status.duration),
-          position: Math.floor(status.currentTime),
+          duration: clampSeconds(Math.floor(status.duration), null),
+          position: clampSeconds(Math.floor(status.currentTime), null),
           type: 'audio.progress',
         });
       }

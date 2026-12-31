@@ -1,6 +1,7 @@
 import { fbs } from 'fbtee';
+import type { Seconds } from './seconds.ts';
 
-export function formatTimeLeft(secondsLeft: number): string {
+export function formatTimeLeft(secondsLeft: Seconds): string {
   if (secondsLeft < 60) {
     return fbs('Less than 1 min left', 'Time left in the chapter, less than one minute');
   }

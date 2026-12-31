@@ -1,5 +1,6 @@
 import { IntlVariations, setupFbtee } from 'fbtee';
 import { afterEach, expect, test } from 'vite-plus/test';
+import { seconds } from '../tests/testBook.ts';
 import catalogs from '../translations/catalogs.json' with { type: 'json' };
 import { formatTimeLeft } from './formatTimeLeft.ts';
 
@@ -17,7 +18,7 @@ test.each([
   [3900, '1 h 5 min left'],
   [7200, '2 h left'],
 ])('formats %i seconds left as %s', (secondsLeft, expected) => {
-  expect(formatTimeLeft(secondsLeft)).toBe(expected);
+  expect(formatTimeLeft(seconds(secondsLeft))).toBe(expected);
 });
 
 test.each([
@@ -34,5 +35,5 @@ test.each([
     translations: catalogs,
   });
 
-  expect(formatTimeLeft(secondsLeft)).toBe(expected);
+  expect(formatTimeLeft(seconds(secondsLeft))).toBe(expected);
 });

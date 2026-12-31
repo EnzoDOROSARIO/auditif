@@ -5,6 +5,7 @@ import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Book } from '../books/Book.ts';
 import type { BookId } from '../books/BookId.ts';
+import { chapterEntries, type ChapterIndex } from '../books/ChapterIndex.ts';
 import { resumeBarMaxHeight } from '../player/resumeBarMaxHeight.ts';
 import { AlertMessage } from '../ui/AlertMessage.tsx';
 import { BookCover } from '../ui/BookCover.tsx';
@@ -20,7 +21,7 @@ type ChaptersScreenProps = {
   readonly bookId: BookId | null;
   readonly machine: ChaptersMachine;
   readonly onBack: () => void;
-  readonly onOpenChapter: (book: Book, chapterIndex: number) => void;
+  readonly onOpenChapter: (book: Book, chapterIndex: ChapterIndex) => void;
   readonly resumeBar: ReactNode;
 };
 
@@ -77,7 +78,7 @@ export function ChaptersScreen({
             </Text>
           </View>
         }
-        rows={book.chapters.map((chapter, index) => ({
+        rows={chapterEntries(book).map(({ chapter, index }) => ({
           key: String(index),
           label: chapter.name,
           onPress: () => onOpenChapter(book, index),

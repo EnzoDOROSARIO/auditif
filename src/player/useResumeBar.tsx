@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
+import { chapterAt } from '../books/ChapterIndex.ts';
 import { PlayerContext } from './PlayerContext.ts';
 import { showsPauseButton } from './playerMachine.ts';
 import { ResumeBar } from './ResumeBar.tsx';
+import { clampSeconds } from './seconds.ts';
 
 const singular = () => 'player';
 
@@ -25,13 +27,13 @@ function PlayerResumeBar() {
 
   return (
     <ResumeBar
-      chapterName={book.chapters[chapterIndex].name}
+      chapterName={chapterAt(book, chapterIndex).name}
       coverUri={book.coverUri}
       onClose={() => player.send({ type: 'closed' })}
       onOpenPlayer={() => router.push('/player', { dangerouslySingular: singular })}
       onPause={() => player.send({ type: 'pause' })}
       onPlay={() => player.send({ type: 'play' })}
-      secondsLeft={duration === null ? null : Math.max(0, duration - position)}
+      secondsLeft={duration === null ? null : clampSeconds(duration - position, duration)}
       status={status}
     />
   );

@@ -14,7 +14,13 @@ import { createActor, createAsyncLogic, toPromise, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { playerMachine } from '../player/playerMachine.ts';
 import type { RestoredPlayback } from '../player/savedPlayback.ts';
-import { bookId as toBookId, chapterOf, fileUri } from '../tests/testBook.ts';
+import {
+  bookId as toBookId,
+  chapterIndex as toChapterIndex,
+  chapterOf,
+  fileUri,
+  seconds,
+} from '../tests/testBook.ts';
 import { audio } from './audioPlayer.ts';
 import { importFolder, loadBook } from './bookStorage.ts';
 
@@ -413,7 +419,7 @@ function storeBook(chapterFiles: ReadonlyArray<string>): void {
 async function startWithBook(book: Book, chapterIndex = 0) {
   const actor = createActor(machine).start();
   await waitFor(actor, (snapshot) => snapshot.matches('nothingPlaying'), { timeout: 1000 });
-  actor.send({ book, chapterIndex, type: 'chapter.opened' });
+  actor.send({ book, chapterIndex: toChapterIndex(book, chapterIndex), type: 'chapter.opened' });
   return actor;
 }
 
@@ -821,7 +827,7 @@ test('seeks the current chapter through the machine and platform', async () => {
 
   vi.useFakeTimers();
   try {
-    actor.send({ position: 42.5, type: 'seekBar.dragged' });
+    actor.send({ position: seconds(42.5), type: 'seekBar.dragged' });
     expect(actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
     expect(firstPlayer.seekCalls).toEqual([]);
 

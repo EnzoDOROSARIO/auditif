@@ -1,4 +1,5 @@
 import { expect, test } from 'vite-plus/test';
+import { seconds } from '../tests/testBook.ts';
 import { formatPlaybackTime } from './formatPlaybackTime.ts';
 
 test.each([
@@ -17,10 +18,16 @@ test.each([
   [3600.8, 3600.9, '1:00:00', '-0:00:00'],
   [10, 100, '0:10', '-1:30'],
 ])('formats %i of %i seconds as %s and %s', (position, duration, elapsed, remaining) => {
-  expect(formatPlaybackTime(position, duration)).toEqual({ elapsed, remaining });
+  expect(formatPlaybackTime(seconds(position), seconds(duration))).toEqual({ elapsed, remaining });
 });
 
 test('clamps the position to the duration', () => {
-  expect(formatPlaybackTime(-5, 100)).toEqual({ elapsed: '0:00', remaining: '-1:40' });
-  expect(formatPlaybackTime(120, 100)).toEqual({ elapsed: '1:40', remaining: '-0:00' });
+  expect(formatPlaybackTime(seconds(0), seconds(100))).toEqual({
+    elapsed: '0:00',
+    remaining: '-1:40',
+  });
+  expect(formatPlaybackTime(seconds(120), seconds(100))).toEqual({
+    elapsed: '1:40',
+    remaining: '-0:00',
+  });
 });

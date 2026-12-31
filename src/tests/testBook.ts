@@ -1,6 +1,8 @@
 import type { Book, Chapter } from '../books/Book.ts';
 import { bookIdSchema, type BookId } from '../books/BookId.ts';
+import { chapterAt, chapterIndexIn, type ChapterIndex } from '../books/ChapterIndex.ts';
 import { fileUriSchema, type FileUri } from '../books/FileUri.ts';
+import { secondsSchema, type Seconds } from '../player/seconds.ts';
 
 type TestChapterInput = { readonly name: string; readonly uri: string };
 
@@ -17,6 +19,18 @@ export function bookId(text: string): BookId {
 
 export function fileUri(text: string): FileUri {
   return fileUriSchema.parse(text);
+}
+
+export function seconds(value: number): Seconds {
+  return secondsSchema.parse(value);
+}
+
+export function chapterIndex(book: Book, position: number): ChapterIndex {
+  const index = chapterIndexIn(book, position);
+  if (index === null) {
+    throw new Error(`No chapter at position ${position} in "${book.title}"`);
+  }
+  return index;
 }
 
 function chapterFromInput({ name, uri }: TestChapterInput): Chapter {
@@ -37,9 +51,5 @@ export function testBook({ chapters, coverUri = null, id, title }: TestBookInput
 }
 
 export function chapterOf(book: Book, position: number): Chapter {
-  const chapter = book.chapters[position];
-  if (chapter === undefined) {
-    throw new Error(`No chapter at position ${position} in "${book.title}"`);
-  }
-  return chapter;
+  return chapterAt(book, chapterIndex(book, position));
 }
