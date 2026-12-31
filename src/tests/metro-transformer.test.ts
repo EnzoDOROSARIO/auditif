@@ -1,11 +1,34 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vite-plus/test';
+import { transform, type TransformArgs } from '../../metro.transformer.ts';
+import { z } from '../zod.ts';
 
-const { transform } = createRequire(import.meta.url)('../../metro.transformer.cjs');
-const options = {
+const syntaxTree = z.object({
+  program: z.object({
+    body: z.array(
+      z.object({
+        declaration: z
+          .object({
+            id: z
+              .object({
+                name: z.string().optional(),
+              })
+              .nullish(),
+          })
+          .nullish(),
+        loc: z
+          .object({
+            start: z.object({ line: z.number() }),
+          })
+          .nullish(),
+      }),
+    ),
+  }),
+});
+
+const options: TransformArgs['options'] = {
   customTransformOptions: { engine: 'hermes', routerRoot: 'src/app' },
   dev: true,
   enableBabelRCLookup: true,
@@ -39,12 +62,35 @@ test('Metro compiles translations and React while keeping Expo development trans
     expect(output).toContain('fbtee');
     expect(output).toContain('__workletHash');
     expect(output).toContain('$RefreshReg$');
-    expect(ast.program.body).toContainEqual(
-      expect.objectContaining({
-        declaration: expect.objectContaining({ id: expect.objectContaining({ name: 'Greeting' }) }),
-        loc: expect.objectContaining({ start: expect.objectContaining({ line: 3 }) }),
-      }),
+    const tree = syntaxTree.parse(ast);
+    const greeting = tree.program.body.find(
+      (statement) => statement.declaration?.id?.name === 'Greeting',
     );
+    expect(greeting).toBeDefined();
+    expect(greeting?.loc?.start.line).toBe(3);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+}, 30_000);
+
+test('Metro reports malformed source with a code frame', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'expo-metro-test-'));
+  const filename = join(directory, 'broken.tsx');
+  const src = 'export function Broken( { return <View>; }';
+  const message = [
+    '',
+    '  x Expected `:` but found `<`',
+    `   ,-[${filename}:1:34]`,
+    ' 1 | export function Broken( { return <View>; }',
+    '   :                                  |',
+    '   :                                  `-- `:` expected',
+    '   `----',
+    '',
+  ].join('\n');
+
+  try {
+    writeFileSync(filename, src);
+    await expect(transform({ filename, options, src })).rejects.toThrow(message);
   } finally {
     rmSync(directory, { recursive: true });
   }
