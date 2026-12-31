@@ -2,7 +2,8 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useSelector } from '@xstate/react';
 import { fbs } from 'fbtee';
 import type { ReactNode } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import type { ImageSourcePropType } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
   SafeAreaProvider,
@@ -10,6 +11,8 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import type { ActorRefFrom } from 'xstate';
+import skipBack15Image from '../../assets/skip-back-15.png';
+import skipForward15Image from '../../assets/skip-forward-15.png';
 import { BookCover } from '../ui/BookCover.tsx';
 import colors from '../ui/colors.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
@@ -73,12 +76,12 @@ function PlayPauseButton({
 
 function SkipButton({
   disabled,
-  icon,
+  iconSource,
   label,
   onPress,
 }: {
   readonly disabled: boolean;
-  readonly icon: 'fast-forward-15' | 'rewind-15';
+  readonly iconSource: ImageSourcePropType;
   readonly label: string;
   readonly onPress: () => void;
 }) {
@@ -90,7 +93,7 @@ function SkipButton({
       disabled={disabled}
       onPress={onPress}
     >
-      <MaterialCommunityIcons aria-hidden color={colors.background} name={icon} size={40} />
+      <Image aria-hidden fadeDuration={0} source={iconSource} style={{ height: 40, width: 40 }} />
     </Pressable>
   );
 }
@@ -196,7 +199,7 @@ function PlayerSheet({ onBack, player }: PlayerScreenProps) {
           <View className="flex-row items-center justify-center gap-8">
             <SkipButton
               disabled={seekDisabled}
-              icon="rewind-15"
+              iconSource={skipBack15Image}
               label={fbs(
                 'Back 15 seconds',
                 'Accessibility label for the button that jumps back 15 seconds on the player screen',
@@ -209,7 +212,7 @@ function PlayerSheet({ onBack, player }: PlayerScreenProps) {
             />
             <SkipButton
               disabled={seekDisabled}
-              icon="fast-forward-15"
+              iconSource={skipForward15Image}
               label={fbs(
                 'Forward 15 seconds',
                 'Accessibility label for the button that jumps forward 15 seconds on the player screen',

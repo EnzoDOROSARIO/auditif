@@ -2,6 +2,8 @@ import { act } from '@testing-library/react';
 import { expect, test, vi } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { AsyncActorLogic } from 'xstate';
+import skipBack15Image from '../../assets/skip-back-15.png';
+import skipForward15Image from '../../assets/skip-forward-15.png';
 import type { Book } from '../books/Book.ts';
 import { renderScreen } from '../tests/renderScreen.tsx';
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
@@ -426,6 +428,21 @@ test('back button calls onBack', async () => {
 
   screen.press('button', 'Back');
   expect(backCalls).toBe(1);
+});
+
+test('each skip button shows its own picture', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+
+  expect(
+    screen.getByRoleAndName('button', 'Back 15 seconds').querySelector('img')?.getAttribute('src'),
+  ).toBe(skipBack15Image);
+  expect(
+    screen
+      .getByRoleAndName('button', 'Forward 15 seconds')
+      .querySelector('img')
+      ?.getAttribute('src'),
+  ).toBe(skipForward15Image);
 });
 
 type RenderedPlayer = ReturnType<typeof renderPlayer>;
@@ -1467,7 +1484,9 @@ test('uses the current book cover on the screen and in the backdrop', async () =
   const screen = renderPlayer({ bookToOpen: coveredBook });
   await screen.findByText(book.chapters[0].name);
 
-  const images = [...screen.container.querySelectorAll('img')];
+  const images = [...screen.container.querySelectorAll('img')].filter(
+    (image) => image.getAttribute('src') === coveredBook.coverUri,
+  );
   expect(images).toHaveLength(2);
   expect(images.every((image) => image.getAttribute('src') === coveredBook.coverUri)).toBe(true);
 });
