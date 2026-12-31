@@ -14,6 +14,7 @@ import { PlayerContext } from '../player/PlayerContext.ts';
 import type { PlayerMachine } from '../player/playerMachine.ts';
 import { playerMachine } from '../player/playerMachine.ts';
 import catalogs from '../translations/catalogs.json' with { type: 'json' };
+import colors from '../ui/colors.ts';
 
 export const unstable_settings = { anchor: 'index' };
 
@@ -52,7 +53,7 @@ export default function RootLayout() {
             <Stack.Screen
               name="player"
               options={{
-                contentStyle: { backgroundColor: '#1f1f1f' },
+                contentStyle: { backgroundColor: colors.strip },
                 presentation: 'formSheet',
                 sheetAllowedDetents: [1],
                 sheetCornerRadius: 24,

@@ -1,54 +1,62 @@
+import { useWindowDimensions } from 'react-native';
 import { Image, View } from 'react-native';
+import colors from '../ui/colors.ts';
 
 type PlayerBackdropProps = {
   readonly coverUri: string | null;
 };
 
-const BACKDROP_COLOR = '#1f1f1f';
-const BLUR_RADIUS = 120;
+const SAMPLE_WIDTH = 24;
+const BLUR_RADIUS = 400;
 
 export function PlayerBackdrop({ coverUri }: PlayerBackdropProps) {
+  const { height, width } = useWindowDimensions();
+  const hiddenProps = {
+    accessibilityElementsHidden: true,
+    'aria-hidden': true,
+    importantForAccessibility: 'no-hide-descendants' as const,
+    pointerEvents: 'none' as const,
+  };
+
   if (coverUri === null) {
     return (
       <View
-        accessibilityElementsHidden
-        aria-hidden
+        {...hiddenProps}
         className="absolute inset-0"
-        importantForAccessibility="no-hide-descendants"
-        pointerEvents="none"
-        style={{ backgroundColor: BACKDROP_COLOR }}
+        style={{ backgroundColor: colors.strip }}
       />
     );
   }
 
+  const safeWidth = Math.max(width, 1);
+  const safeHeight = Math.max(height, 1);
+  const sampleHeight = Math.max(1, Math.round((SAMPLE_WIDTH * safeHeight) / safeWidth));
+  const scale = Math.max(width / SAMPLE_WIDTH, height / sampleHeight);
+
   return (
     <View
-      accessibilityElementsHidden
-      aria-hidden
+      {...hiddenProps}
       className="absolute inset-0 overflow-hidden"
-      importantForAccessibility="no-hide-descendants"
-      pointerEvents="none"
-      style={{ backgroundColor: BACKDROP_COLOR }}
+      style={{ backgroundColor: colors.strip }}
     >
       <Image
-        accessibilityElementsHidden
-        accessible={false}
-        aria-hidden
         blurRadius={BLUR_RADIUS}
-        className="absolute inset-0 size-full"
         fadeDuration={0}
-        importantForAccessibility="no-hide-descendants"
-        pointerEvents="none"
-        resizeMode="cover"
+        resizeMethod="resize"
+        resizeMode="stretch"
         source={{ uri: coverUri }}
-        style={{ transform: [{ scale: 1.15 }] }}
+        style={{
+          height: sampleHeight,
+          left: (width - SAMPLE_WIDTH) / 2,
+          position: 'absolute',
+          top: (height - sampleHeight) / 2,
+          transform: [{ scale }],
+          width: SAMPLE_WIDTH,
+        }}
       />
       <View
-        accessibilityElementsHidden
-        aria-hidden
+        {...hiddenProps}
         className="absolute inset-0"
-        importantForAccessibility="no-hide-descendants"
-        pointerEvents="none"
         style={{ backgroundColor: 'rgba(0, 0, 0, 0.7)' }}
       />
     </View>

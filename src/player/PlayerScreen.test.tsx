@@ -1398,3 +1398,16 @@ test('Back closes the player and the sound goes on', async () => {
   expect(screen.audio.activeCount()).toBe(1);
   expect(screen.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
 });
+
+test('uses the current book cover on the screen and in the backdrop', async () => {
+  const coveredBook: Book = {
+    ...book,
+    coverUri: 'file:///covers/quiet.jpg',
+  };
+  const screen = renderPlayer({ bookToOpen: coveredBook });
+  await screen.findByText(book.chapters[0].name);
+
+  const images = [...screen.container.querySelectorAll('img')];
+  expect(images).toHaveLength(2);
+  expect(images.every((image) => image.getAttribute('src') === coveredBook.coverUri)).toBe(true);
+});

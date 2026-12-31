@@ -17,7 +17,6 @@
   },
   "dependencies": {
     "@expo/dom-webview": "~58.0.2",
-    "@expo/ui": "~58.2.1",
     "@expo/vector-icons": "^15.0.2",
     "@xstate/react": "7.0.0-beta.1",
     "expo": "58.0.23",
