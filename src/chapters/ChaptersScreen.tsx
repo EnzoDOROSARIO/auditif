@@ -4,11 +4,16 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Book } from '../books/Book.ts';
+import { resumeBarMaxHeight } from '../player/resumeBarMaxHeight.ts';
 import { AlertMessage } from '../ui/AlertMessage.tsx';
-import { BackButton } from '../ui/BackButton.tsx';
+import { BookCover } from '../ui/BookCover.tsx';
 import { FilledButton } from '../ui/FilledButton.tsx';
+import { FloatingBottom } from '../ui/FloatingBottom.tsx';
+import { RoundButton } from '../ui/RoundButton.tsx';
 import { RowList } from '../ui/RowList.tsx';
 import type { ChaptersMachine } from './chaptersMachine.ts';
+
+const resumeBarClearance = 16;
 
 type ChaptersScreenProps = {
   readonly bookId: string;
@@ -55,61 +60,62 @@ export function ChaptersScreen({
   } else if (snapshot.matches('choosingChapter')) {
     const { book } = snapshot.context;
     content = (
-      <>
-        <View className="px-6 pt-4">
-          <Text
-            accessibilityRole="header"
-            className="text-3xl font-semibold tracking-tight text-foreground"
-            numberOfLines={4}
-          >
-            {book.title}
-          </Text>
-        </View>
-        <View className="flex-1 pt-8 pb-6">
-          <RowList
-            contentPaddingBottom={resumeBar ? 104 : 0}
-            rows={book.chapters.map((chapter, index) => ({
-              key: String(index),
-              label: chapter.name,
-              onPress: () => onOpenChapter(book, index),
-            }))}
-          />
-        </View>
-      </>
+      <RowList
+        contentPaddingBottom={
+          resumeBar ? insets.bottom + 8 + resumeBarMaxHeight + resumeBarClearance : insets.bottom
+        }
+        header={
+          <View className="gap-5 px-5 pb-4" style={{ paddingTop: insets.top + 72 }}>
+            <BookCover className="size-32 rounded-xl" uri={book.coverUri} />
+            <Text
+              accessibilityRole="header"
+              className="text-3xl font-bold tracking-tight text-foreground"
+              numberOfLines={4}
+            >
+              {book.title}
+            </Text>
+          </View>
+        }
+        rows={book.chapters.map((chapter, index) => ({
+          key: String(index),
+          label: chapter.name,
+          onPress: () => onOpenChapter(book, index),
+        }))}
+      />
     );
   }
 
   return (
     <View
       className="flex-1 bg-background"
-      style={{
-        paddingBottom: insets.bottom,
-        paddingLeft: insets.left,
-        paddingRight: insets.right,
-        paddingTop: insets.top,
-      }}
+      style={{ paddingLeft: insets.left, paddingRight: insets.right }}
     >
-      <BackButton
-        label={fbs(
-          'Back to my books',
-          'Accessibility label for the back button on the chapter list',
-        )}
-        onPress={onBack}
-      />
       {snapshot.matches('choosingChapter') ? (
         content
       ) : content ? (
-        <View className="flex-1 items-center justify-center gap-6 px-6 pb-16">{content}</View>
-      ) : null}
-      {resumeBar ? (
         <View
-          className="absolute pb-2"
-          pointerEvents="box-none"
-          style={{ bottom: insets.bottom, left: insets.left, right: insets.right }}
+          className="flex-1 items-center justify-center gap-6 px-6"
+          style={{ paddingBottom: insets.bottom + 64, paddingTop: insets.top }}
         >
-          {resumeBar}
+          {content}
         </View>
       ) : null}
+      <View
+        className="absolute inset-x-0 top-0 z-10 bg-background"
+        pointerEvents="none"
+        style={{ height: insets.top }}
+      />
+      <View className="absolute z-20" style={{ left: insets.left + 12, top: insets.top + 8 }}>
+        <RoundButton
+          icon="chevron-left"
+          label={fbs(
+            'Back to my books',
+            'Accessibility label for the back button on the chapter list',
+          )}
+          onPress={onBack}
+        />
+      </View>
+      {resumeBar ? <FloatingBottom>{resumeBar}</FloatingBottom> : null}
     </View>
   );
 }

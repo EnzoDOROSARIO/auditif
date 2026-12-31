@@ -13,17 +13,20 @@ type BarStatus = 'fileMissing' | 'paused' | 'playbackFailed' | 'playing';
 function renderBar({
   calls = [],
   chapterName = 'The Harbor',
+  coverUri = null,
   secondsLeft = 899,
   status = 'paused',
 }: {
   readonly calls?: Array<string>;
   readonly chapterName?: string;
+  readonly coverUri?: string | null;
   readonly secondsLeft?: number | null;
   readonly status?: BarStatus;
 } = {}) {
   const screen = renderScreen(
     <ResumeBar
       chapterName={chapterName}
+      coverUri={coverUri}
       onClose={() => calls.push('close')}
       onOpenPlayer={() => calls.push('open')}
       onPause={() => calls.push('pause')}
@@ -35,6 +38,19 @@ function renderBar({
 
   return { ...screen, calls };
 }
+
+test('shows the cover picture inside the part that opens the player', () => {
+  const screen = renderBar({ coverUri: 'file:///covers/harbor.jpg' });
+  const target = screen.getByRoleAndName('button', 'The Harbor, 14 min left, Open the player');
+
+  expect(target.querySelector('img')?.getAttribute('src')).toBe('file:///covers/harbor.jpg');
+});
+
+test('shows no cover picture when the book has no cover', () => {
+  const screen = renderBar();
+
+  expect(screen.container.querySelector('img')).toBeNull();
+});
 
 test.each([
   ['paused', 'Play'],

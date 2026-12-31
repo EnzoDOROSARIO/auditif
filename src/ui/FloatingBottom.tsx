@@ -13,7 +13,7 @@ export function FloatingBottom({ children }: FloatingBottomProps) {
     <View
       className="absolute gap-3"
       pointerEvents="box-none"
-      style={{ bottom: insets.bottom, left: insets.left, right: insets.right }}
+      style={{ bottom: insets.bottom + 8, left: insets.left, right: insets.right }}
     >
       {children}
     </View>

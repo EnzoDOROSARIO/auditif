@@ -164,6 +164,34 @@ test('tapping a chapter starts it in the player and opens the player route with 
   });
 });
 
+test('the resume bar shows the cover of the playing book, not of the open book', async () => {
+  const pageBook: Book = { ...book, coverUri: 'file:///covers/evenings.jpg' };
+  const playingBook: Book = {
+    chapters: [{ name: 'Other Morning', uri: 'file:///books/other/001.mp3' }],
+    coverUri: 'file:///covers/other.jpg',
+    id: 'other',
+    title: 'Other Book',
+  };
+  searchParams.current = { bookId: pageBook.id };
+  storageState.loadBook = async () => pageBook;
+  const screen = renderScreenWithPlayer(<ChaptersRoute />, {
+    book: playingBook,
+    chapterIndex: 0,
+    duration: 300,
+    position: 45,
+  });
+
+  await screen.findByRole('heading', { name: pageBook.title });
+  const resumeBar = await screen.findByRole('button', {
+    name: /^Other Morning, .*Open the player$/,
+  });
+  const coverSources = Array.from(screen.container.querySelectorAll('img')).map((img) =>
+    img.getAttribute('src'),
+  );
+  expect(coverSources).toContain(pageBook.coverUri);
+  expect(resumeBar.querySelector('img')?.getAttribute('src')).toBe(playingBook.coverUri);
+});
+
 test('player route shows the chapter restored in the player context', async () => {
   const screen = renderScreenWithPlayer(<PlayerRoute />, restoredPlayback);
 

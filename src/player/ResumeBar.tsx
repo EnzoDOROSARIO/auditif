@@ -1,11 +1,14 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { fbs } from 'fbtee';
 import { Pressable, Text, View } from 'react-native';
+import { BookCover } from '../ui/BookCover.tsx';
 import colors from '../ui/colors.ts';
 import { formatTimeLeft } from './formatTimeLeft.ts';
+import { resumeBarMaxHeight } from './resumeBarMaxHeight.ts';
 
 type ResumeBarProps = {
   readonly chapterName: string;
+  readonly coverUri: string | null;
   readonly onClose: () => void;
   readonly onOpenPlayer: () => void;
   readonly onPause: () => void;
@@ -16,6 +19,7 @@ type ResumeBarProps = {
 
 export function ResumeBar({
   chapterName,
+  coverUri,
   onClose,
   onOpenPlayer,
   onPause,
@@ -53,56 +57,60 @@ export function ResumeBar({
     : fbs('Pause', 'Accessibility label for the pause button on the resume bar');
 
   return (
-    <View className="mx-4">
-      <View className="flex-row items-center gap-1 rounded-full border border-border bg-background py-1 pr-1 pl-4 shadow-sm">
-        <Pressable
-          accessibilityLabel={openLabel}
-          accessibilityRole="button"
-          className="min-h-12 min-w-0 flex-1 justify-center py-1 active:opacity-70"
-          onPress={onOpenPlayer}
-        >
+    <View
+      className="mx-4 flex-row items-center gap-1 rounded-full bg-background py-1 pr-1 pl-3.5 shadow-[0_8px_28px_#0000001f]"
+      style={{ maxHeight: resumeBarMaxHeight }}
+    >
+      <Pressable
+        accessibilityLabel={openLabel}
+        accessibilityRole="button"
+        className="min-h-12 min-w-0 flex-1 flex-row items-center gap-3 rounded-full py-1 active:opacity-70"
+        onPress={onOpenPlayer}
+      >
+        <BookCover className="size-10 shrink-0 rounded-lg" uri={coverUri} />
+        <View className="min-w-0 flex-1 justify-center">
           <Text
-            className="text-base font-semibold text-foreground"
+            className="text-base font-bold text-foreground"
             maxFontSizeMultiplier={1.4}
             numberOfLines={1}
           >
             {chapterName}
           </Text>
           <Text
-            className="min-h-5 text-sm text-foreground/70"
+            className="min-h-5 text-sm text-secondary"
             maxFontSizeMultiplier={1.4}
             numberOfLines={1}
           >
             {subtitle}
           </Text>
-        </Pressable>
-        {showPlayPause ? (
-          <Pressable
-            accessibilityLabel={playPauseLabel}
-            accessibilityRole="button"
-            className="size-12 shrink-0 items-center justify-center rounded-full active:bg-muted"
-            onPress={isPaused ? onPlay : onPause}
-          >
-            <MaterialCommunityIcons
-              aria-hidden
-              color={colors.foreground}
-              name={isPaused ? 'play' : 'pause'}
-              size={24}
-            />
-          </Pressable>
-        ) : null}
+        </View>
+      </Pressable>
+      {showPlayPause ? (
         <Pressable
-          accessibilityLabel={fbs(
-            'Close the player',
-            'Accessibility label for the button that closes the player on the resume bar',
-          )}
+          accessibilityLabel={playPauseLabel}
           accessibilityRole="button"
           className="size-12 shrink-0 items-center justify-center rounded-full active:bg-muted"
-          onPress={onClose}
+          onPress={isPaused ? onPlay : onPause}
         >
-          <MaterialCommunityIcons aria-hidden color={colors.foreground} name="close" size={24} />
+          <MaterialCommunityIcons
+            aria-hidden
+            color={colors.foreground}
+            name={isPaused ? 'play' : 'pause'}
+            size={24}
+          />
         </Pressable>
-      </View>
+      ) : null}
+      <Pressable
+        accessibilityLabel={fbs(
+          'Close the player',
+          'Accessibility label for the button that closes the player on the resume bar',
+        )}
+        accessibilityRole="button"
+        className="size-12 shrink-0 items-center justify-center rounded-full active:bg-muted"
+        onPress={onClose}
+      >
+        <MaterialCommunityIcons aria-hidden color={colors.foreground} name="close" size={24} />
+      </Pressable>
     </View>
   );
 }

@@ -26,6 +26,7 @@ function PlayerResumeBar() {
   return (
     <ResumeBar
       chapterName={book.chapters[chapterIndex].name}
+      coverUri={book.coverUri}
       onClose={() => player.send({ type: 'closed' })}
       onOpenPlayer={() => router.push('/player', { dangerouslySingular: singular })}
       onPause={() => player.send({ type: 'pause' })}

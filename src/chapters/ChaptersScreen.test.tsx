@@ -98,6 +98,22 @@ test('shows the book title and the chapters in their exact order and names', asy
   expect(rowLabels).toEqual(book.chapters.map((chapter) => chapter.name));
 });
 
+test('shows the book cover and the title', async () => {
+  const coverUri = 'file:///covers/quiet-library.jpg';
+  const screen = renderChapters({ loadBook: async () => ({ ...book, coverUri }) });
+
+  expect(await screen.findByText(book.title)).toBeTruthy();
+  expect(screen.getByRole('heading', { name: book.title })).toBeTruthy();
+  expect(screen.container.querySelector('img')?.getAttribute('src')).toBe(coverUri);
+});
+
+test('shows no cover picture when the book has no cover', async () => {
+  const screen = renderChapters();
+
+  await screen.findByText(book.title);
+  expect(screen.container.querySelector('img')).toBeNull();
+});
+
 test('tapping the third chapter opens position two with the loaded book', async () => {
   const screen = renderChapters();
 
