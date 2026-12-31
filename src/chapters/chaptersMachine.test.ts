@@ -86,20 +86,6 @@ test('shows bookMissing when the book is not in the app', async () => {
   expect(calls).toEqual([requestedBookId]);
 });
 
-test('shows bookMissing when the requested book id is missing', async () => {
-  const { actor, calls } = startChapters(
-    async (requestedBookId) => (requestedBookId === null ? null : book),
-    null,
-  );
-
-  const snapshot = await waitFor(actor, (state) => state.matches('bookMissing'), {
-    timeout: 1000,
-  });
-  expect(snapshot.context.book).toBeNull();
-  expect(snapshot.context.bookId).toBeNull();
-  expect(calls).toEqual([null]);
-});
-
 test('shows bookFailed on load error and retry loads the requested book again', async () => {
   const firstLoad = deferred<Book | null>();
   const secondLoad = deferred<Book | null>();

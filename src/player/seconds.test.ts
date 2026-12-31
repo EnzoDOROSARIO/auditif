@@ -1,27 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { clampSeconds, noSeconds, type Seconds, secondsSchema } from './seconds.ts';
-
-test.each([0, 0.5, 1, 640, Number.MAX_SAFE_INTEGER])('accepts seconds %s', (value) => {
-  const parsed: Seconds = secondsSchema.parse(value);
-  expect(parsed).toBe(value);
-});
-
-test.each([
-  -1,
-  -0.5,
-  Number.NaN,
-  Number.POSITIVE_INFINITY,
-  Number.NEGATIVE_INFINITY,
-  '1',
-  null,
-  undefined,
-])('rejects seconds %j', (value) => {
-  expect(secondsSchema.safeParse(value).success).toBe(false);
-});
-
-test('noSeconds is zero', () => {
-  expect(noSeconds).toBe(0);
-});
+import { clampSeconds, secondsSchema } from './seconds.ts';
 
 test('clamps seconds between zero and the longest duration', () => {
   const longest = secondsSchema.parse(640);

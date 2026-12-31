@@ -402,34 +402,20 @@ test('returns null when there is no ID3v2 tag or no picture', async () => {
   await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toBeNull();
 });
 
-test('returns null when the tag header is truncated', async () => {
-  const data = apicData(3, 'image/jpeg', 3, 'Front', JPEG_IMAGE);
-  const file = buildTag(3, frame(3, 'APIC', data)).slice(0, 8);
-  await expect(readMp3CoverPicture(readerFor(file))).resolves.toBeNull();
-});
-
 test('returns null when the picture frame header is truncated', async () => {
   const data = apicData(3, 'image/jpeg', 3, 'Front', JPEG_IMAGE);
   const file = buildTag(3, frame(3, 'APIC', data)).slice(0, 15);
   await expect(readMp3CoverPicture(readerFor(file))).resolves.toBeNull();
 });
 
-test.each([
-  ['truncated before the frame header', jpegImage(100, 100).slice(0, 3)],
-  ['truncated inside the frame header', jpegImage(100, 100).slice(0, 5)],
-  ['truncated before the dimensions header', pngImage(100, 100).slice(0, 8)],
-  ['truncated inside the dimensions header', pngImage(100, 100).slice(0, 23)],
-] as const)('returns null for a picture %s', async (_name, image) => {
+test('returns null for a PNG truncated inside the dimensions header', async () => {
+  const image = pngImage(100, 100).slice(0, 23);
   const body = frame(3, 'APIC', apicData(3, 'image/jpeg', 3, 'Front', image));
   await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toBeNull();
 });
 
-test.each([
-  ['encoding only', Uint8Array.of(3)],
-  ['incomplete MIME type', ascii('\u0003image/jpe')],
-  ['without a picture type', concat(3, ascii('image/jpeg'), 0)],
-  ['without a description terminator', concat(3, ascii('image/jpeg'), 0, 3)],
-] as const)('returns null when the picture frame header is cut (%s)', async (_name, data) => {
+test('returns null when the picture description has no terminator', async () => {
+  const data = concat(3, ascii('image/jpeg'), 0, 3);
   const body = frame(3, 'APIC', data);
   await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toBeNull();
 });

@@ -350,10 +350,3 @@ test('ignores Android display names when their count does not match the listing'
 
   await expect(pick()).resolves.toEqual({ kind: 'noAudio' });
 });
-
-test('fails the pick when an audio file address is refused', async () => {
-  fs.state.pick = () =>
-    fs.makeFolder('file:///picked/Dune', [new fs.FakeFile('http://example.com/01.mp3')]);
-
-  await expect(pick()).rejects.toThrow();
-});

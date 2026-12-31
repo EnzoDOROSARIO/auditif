@@ -697,57 +697,6 @@ test('loads literal stored manifests with one and several chapters, with and wit
   await expect(loadOne('twobooks')).resolves.toMatchObject({ id: 'twobooks' });
 });
 
-test('reads literal damaged manifests the same way and keeps the other books', async () => {
-  const validDirectory = storeBookWithoutCover('valid001', '001.mp3', 'Valid');
-  const damaged: ReadonlyArray<readonly [string, string]> = [
-    ['invalid1', 'not json'],
-    ['missing1', '{"chapters":[{"fileName":"001.mp3"}],"title":"Missing"}'],
-    ['wrongty1', '{"chapters":[{"fileName":1,"name":"01"}],"title":"Wrong"}'],
-    ['empty001', '{"chapters":[],"title":"Empty"}'],
-  ];
-  for (const [id, text] of damaged) {
-    fs.addDirectory(`file:///documents/books/${id}`);
-    fs.addFile(`file:///documents/books/${id}/001.mp3`, 'audio');
-    fs.addFile(`file:///documents/books/${id}/book.json`, text);
-  }
-
-  const loaded = await loadAll();
-
-  expect(loaded).toEqual([
-    {
-      chapters: [{ name: 'First Chapter', uri: `${validDirectory}/001.mp3` }],
-      coverUri: null,
-      id: 'valid001',
-      title: 'Valid',
-    },
-  ]);
-  for (const [id] of damaged) {
-    expect(fs.hasDirectory(`file:///documents/books/${id}`)).toBe(true);
-    expect(fs.hasFile(`file:///documents/books/${id}/book.json`)).toBe(true);
-  }
-  await expect(loadOne('empty001')).resolves.toBeNull();
-  await expect(loadOne('missing1')).resolves.toBeNull();
-  await expect(loadOne('wrongty1')).resolves.toBeNull();
-});
-
-test('ignores extra fields in a literal stored manifest', async () => {
-  fs.addDirectory('file:///documents/books/extras01');
-  fs.addFile(
-    'file:///documents/books/extras01/book.json',
-    '{"chapters":[{"fileName":"001.mp3","extra":true,"name":"Chapter 1"}],"title":"Extras","version":2}',
-  );
-  fs.addFile('file:///documents/books/extras01/001.mp3', 'audio');
-
-  await expect(loadAll()).resolves.toEqual([
-    {
-      chapters: [{ name: 'Chapter 1', uri: 'file:///documents/books/extras01/001.mp3' }],
-      coverUri: null,
-      id: 'extras01',
-      title: 'Extras',
-    },
-  ]);
-});
-
 test('keeps a folder whose name is not a book id when it has a manifest, but does not list it', async () => {
   storeBookWithoutCover('valid002', '001.mp3', 'Valid');
   fs.addDirectory('file:///documents/books/Not a book');

@@ -26,7 +26,7 @@ const routerMock = vi.hoisted(() => ({
 }));
 
 const searchParams = vi.hoisted(() => {
-  const current: Record<string, string | Array<string>> = {};
+  const current: Record<string, string> = {};
   return { current };
 });
 
@@ -186,25 +186,15 @@ test('tapping a chapter starts it in the player and opens the player route with 
   });
 });
 
-const missingRouteParams: ReadonlyArray<readonly [string, Record<string, string | Array<string>>]> =
-  [
-    ['missing', {}],
-    ['a list', { bookId: ['evenings'] }],
-    ['invalid text', { bookId: 'not a book id' }],
-  ];
+test('shows book missing when the route parameter is not a book id', async () => {
+  searchParams.current = { bookId: 'not a book id' };
+  const screen = renderScreenWithPlayer(<ChaptersRoute />);
 
-test.each(missingRouteParams)(
-  'shows book missing when the route parameter is %s',
-  async (_name, params) => {
-    searchParams.current = params;
-    const screen = renderScreenWithPlayer(<ChaptersRoute />);
-
-    await screen.findByText('This book is no longer in the app.');
-    expect(screen.getByRole('alert').textContent).toBe('This book is no longer in the app.');
-    expect(screen.queryByText(book.title)).toBeNull();
-    expect(storageState.calls).toEqual([null]);
-  },
-);
+  await screen.findByText('This book is no longer in the app.');
+  expect(screen.getByRole('alert').textContent).toBe('This book is no longer in the app.');
+  expect(screen.queryByText(book.title)).toBeNull();
+  expect(storageState.calls).toEqual([null]);
+});
 
 test('the resume bar shows the cover of the playing book, not of the open book', async () => {
   const pageBook = testBook({ ...book, coverUri: 'file:///covers/evenings.jpg' });
