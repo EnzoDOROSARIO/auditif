@@ -165,13 +165,13 @@ test('shows nothing but the back button while the book loads', async () => {
   });
 
   expect(screen.getAllByRole('button')).toHaveLength(1);
-  expect(screen.getByRoleAndName('button', 'Back to my books')).toBeTruthy();
+  expect(screen.getByRoleAndName('button', 'Back to your books')).toBeTruthy();
   expect(screen.queryByRole('heading')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.queryByText(book.title)).toBeNull();
   expect(screen.queryByText('The Opening')).toBeNull();
 
-  screen.press('button', 'Back to my books');
+  screen.press('button', 'Back to your books');
   expect(backCalls).toBe(1);
 
   load.resolve(book);
@@ -193,7 +193,7 @@ test('shows that the book is no longer in the app and keeps back usable', async 
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   expect(screen.queryByText(book.title)).toBeNull();
 
-  screen.press('button', 'Back to my books');
+  screen.press('button', 'Back to your books');
   expect(backCalls).toBe(1);
 });
 
@@ -219,7 +219,7 @@ test('shows a load failure, keeps back usable, and retries into the chapter list
   expect(screen.queryByRole('heading')).toBeNull();
   expect(screen.calls).toEqual([book.id]);
 
-  screen.press('button', 'Back to my books');
+  screen.press('button', 'Back to your books');
   expect(backCalls).toBe(1);
 
   screen.press('button', 'Try again');
@@ -240,7 +240,7 @@ test('back button calls onBack', async () => {
   });
 
   await screen.findByText(book.title);
-  screen.press('button', 'Back to my books');
+  screen.press('button', 'Back to your books');
   expect(backCalls).toBe(1);
 });
 

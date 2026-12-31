@@ -111,7 +111,7 @@ export function ChaptersScreen({
         <RoundButton
           icon="chevron-left"
           label={fbs(
-            'Back to my books',
+            'Back to your books',
             'Accessibility label for the back button on the chapter list',
           )}
           onPress={onBack}

@@ -334,8 +334,8 @@ test('playback failure shows a message and retry opens the same file again', asy
   sendAudio(screen.audio, { type: 'audio.failed' });
   expect(screen.getByText(chapterOf(book, 0).name)).toBeTruthy();
   expect(screen.getByText(book.title)).toBeTruthy();
-  expect(screen.getByText('This book could not be played.')).toBeTruthy();
-  expect(screen.getByRole('alert').textContent).toBe('This book could not be played.');
+  expect(screen.getByText('Could not play this chapter.')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toBe('Could not play this chapter.');
   expect(screen.getByRoleAndName('button', 'Try again')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
   expect(screen.audio.activeCount()).toBe(0);
@@ -343,7 +343,7 @@ test('playback failure shows a message and retry opens the same file again', asy
   screen.press('button', 'Try again');
   expect(screen.getByText(chapterOf(book, 0).name)).toBeTruthy();
   expect(screen.getByText(book.title)).toBeTruthy();
-  expect(screen.queryByText('This book could not be played.')).toBeNull();
+  expect(screen.queryByText('Could not play this chapter.')).toBeNull();
   expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
   expect(screen.audio.activeCount()).toBe(1);
   expect(screen.audio.currentUri()).toBe(firstUri);
@@ -1196,7 +1196,7 @@ test('shows the restored position and time before the audio is ready with the sk
 
 for (const [errorEvent, errorMessage] of [
   ['audio.fileMissing', 'This audio file is missing.'],
-  ['audio.failed', 'This book could not be played.'],
+  ['audio.failed', 'Could not play this chapter.'],
 ] as const) {
   test(`hides the bar on ${errorEvent} and retry keeps the position and duration`, async () => {
     const screen = renderPlayer();

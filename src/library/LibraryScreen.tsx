@@ -105,7 +105,7 @@ export function LibraryScreen({ machine, onOpenBook, resumeBar }: LibraryScreenP
       <View className="flex-1 items-center justify-center gap-6 px-6 pb-16">
         <Text className="text-center text-lg text-secondary">
           <fbt desc="Empty library message explaining there are no books and what to do next">
-            No books yet. Import a folder to add one.
+            No books yet. Each folder you import becomes a book.
           </fbt>
         </Text>
         <FilledButton onPress={() => send({ type: 'import' })}>

@@ -11,7 +11,7 @@ import { libraryMachine } from './libraryMachine.ts';
 import { LibraryScreen } from './LibraryScreen.tsx';
 import type { FolderPickResult, PickedAudioFolder } from './PickedFolder.ts';
 
-const EMPTY_MESSAGE = 'No books yet. Import a folder to add one.';
+const EMPTY_MESSAGE = 'No books yet. Each folder you import becomes a book.';
 const CANCELLED_MESSAGE = 'No folder selected.';
 const NO_AUDIO_MESSAGE = 'No audio files directly in this folder.';
 const IMPORT_FAILED_MESSAGE = 'The folder could not be imported. Try again.';

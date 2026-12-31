@@ -258,7 +258,7 @@ test('chapter list back goes back when history exists and replaces with the cata
   const withHistory = renderScreenWithPlayer(<ChaptersRoute />);
   await withHistory.findByText(book.title);
   routerMock.canGoBack.mockReturnValue(true);
-  withHistory.press('button', 'Back to my books');
+  withHistory.press('button', 'Back to your books');
   expect(routerMock.back).toHaveBeenCalledTimes(1);
   expect(routerMock.replace).not.toHaveBeenCalled();
   withHistory.unmount();
@@ -267,7 +267,7 @@ test('chapter list back goes back when history exists and replaces with the cata
   const withoutHistory = renderScreenWithPlayer(<ChaptersRoute />);
   await withoutHistory.findByText(book.title);
   routerMock.canGoBack.mockReturnValue(false);
-  withoutHistory.press('button', 'Back to my books');
+  withoutHistory.press('button', 'Back to your books');
   expect(routerMock.back).not.toHaveBeenCalled();
   expect(routerMock.replace).toHaveBeenCalledWith('/');
 });

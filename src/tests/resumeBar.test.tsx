@@ -322,7 +322,7 @@ function latestPush() {
 function expectNoErrorText(screen: Screen): void {
   for (const message of [
     'This audio file is missing.',
-    'This book could not be played.',
+    'Could not play this chapter.',
     'This book is no longer in the app.',
     'This book could not be opened.',
     'Your books could not be loaded.',
@@ -362,7 +362,7 @@ test('leaving the player does not stop the audio and shows the bar on both list 
   expect(audioState.active).toHaveLength(1);
   expect(audioState.lifecycle).toEqual([`open:${chapterUri(harbor, 0)}`]);
 
-  screen.press('button', 'Back to my books');
+  screen.press('button', 'Back to your books');
   await screen.findByRole('heading', { name: 'Auditif' });
   expect(hasBar(screen)).toBe(true);
   expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
@@ -469,7 +469,7 @@ test('a chapter of another book replaces the remembered one', async () => {
   sendAudio({ duration: 200, position: 40, type: 'audio.progress' });
   screen.press('button', 'Back');
   await screen.findByRole('heading', { name: harbor.title });
-  screen.press('button', 'Back to my books');
+  screen.press('button', 'Back to your books');
   await screen.findByRole('heading', { name: 'Auditif' });
   await openBook(screen, meadow);
   await openChapter(screen, meadow);
@@ -589,7 +589,7 @@ test('an unusable saved book, file or data shows no bar or error, also after ano
   await closeApp(screen);
   fs.remove(`file:///documents/books/${harbor.id}`);
   screen = await openApp();
-  await screen.findByText('No books yet. Import a folder to add one.');
+  await screen.findByText('No books yet. Each folder you import becomes a book.');
   await settle();
   expect(hasBar(screen)).toBe(false);
   expectNoErrorText(screen);
@@ -698,13 +698,13 @@ test('a playback failure shows the bar error and cross, and Try again keeps the 
   sendAudio({ type: 'audio.loaded' });
   sendAudio({ duration: 200, position: 75, type: 'audio.progress' });
   sendAudio({ type: 'audio.failed' });
-  await screen.findByText('This book could not be played.');
+  await screen.findByText('Could not play this chapter.');
   expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   screen.press('button', 'Back');
   await screen.findByRole('heading', { name: harbor.title });
 
   await screen.findByRole('button', { name: 'Close the player' });
-  expect(screen.getByText('This book could not be played.')).toBeTruthy();
+  expect(screen.getByText('Could not play this chapter.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
   fireEvent.click(barTarget(screen, seedChapter(harbor, 0).name));

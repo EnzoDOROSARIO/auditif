@@ -164,7 +164,7 @@ function PlayerSheet({ onBack, player }: PlayerScreenProps) {
             </fbt>
           ) : (
             <fbt desc="Error message when the audio file cannot be played">
-              This book could not be played.
+              Could not play this chapter.
             </fbt>
           )}
         </PlayerErrorMessage>

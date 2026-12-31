@@ -40,7 +40,7 @@ export function ResumeBar({
     );
   } else if (status === 'playbackFailed') {
     subtitle = fbs(
-      'This book could not be played.',
+      'Could not play this chapter.',
       'Error message when the audio file cannot be played',
     );
   } else if (secondsLeft !== null) {

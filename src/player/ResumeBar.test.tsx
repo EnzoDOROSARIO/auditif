@@ -70,7 +70,7 @@ test.each([
 
 test.each([
   ['fileMissing', 'This audio file is missing.'],
-  ['playbackFailed', 'This book could not be played.'],
+  ['playbackFailed', 'Could not play this chapter.'],
 ] as const)('%s shows %s without play or pause and keeps close', (status, message) => {
   const screen = renderBar({ secondsLeft: null, status });
 

@@ -61,7 +61,7 @@
       "tokens": [],
       "translations": [
         {
-          "translation": "Ce livre n'est plus dans l'application.",
+          "translation": "Ce livre n’est plus dans l’application.",
           "variations": {}
         }
       ],
@@ -72,7 +72,7 @@
       "tokens": [],
       "translations": [
         {
-          "translation": "Impossible d'ouvrir ce livre.",
+          "translation": "Impossible d’ouvrir ce livre.",
           "variations": {}
         }
       ],
@@ -89,12 +89,12 @@
       ],
       "types": []
     },
-    "bV8kdYAmc0urHKqBZGQT1w==": {
+    "CLGHFlXEMbB852MHv2ZMaw==": {
       "description": "Error message when the audio file cannot be played",
       "tokens": [],
       "translations": [
         {
-          "translation": "Impossible de lire ce livre.",
+          "translation": "Impossible de lire ce chapitre.",
           "variations": {}
         }
       ],
@@ -122,12 +122,12 @@
       ],
       "types": []
     },
-    "Rm6s7olC+8qkt2S8bs4aGw==": {
+    "kVPEp2LTxrQ3S0qTdK5CSw==": {
       "description": "Accessibility label for the back button on the chapter list",
       "tokens": [],
       "translations": [
         {
-          "translation": "Retour à mes livres",
+          "translation": "Retour à vos livres",
           "variations": {}
         }
       ],
@@ -166,12 +166,12 @@
       ],
       "types": []
     },
-    "cXDuFEcSnjKmjKLsAmNP7g==": {
+    "TrNk/OiCEh6FKvk97ww2Uw==": {
       "description": "Empty library message explaining there are no books and what to do next",
       "tokens": [],
       "translations": [
         {
-          "translation": "Aucun livre pour l'instant. Importez un dossier pour en ajouter un.",
+          "translation": "Aucun livre pour l’instant. Chaque dossier importé devient un livre.",
           "variations": {}
         }
       ],
@@ -204,7 +204,7 @@
       "tokens": [],
       "translations": [
         {
-          "translation": "Impossible d'importer ce dossier. Réessayez.",
+          "translation": "Impossible d’importer ce dossier. Réessayez.",
           "variations": {}
         }
       ],
@@ -215,7 +215,7 @@
       "tokens": [],
       "translations": [
         {
-          "translation": "Importation de {folderTitle}",
+          "translation": "Importation de « {folderTitle} »",
           "variations": {}
         }
       ],
