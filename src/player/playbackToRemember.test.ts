@@ -11,6 +11,7 @@ const book: Book = {
     { name: 'The First Room', uri: 'file:///books/quiet/01.mp3' },
     { name: 'The Last Shelf', uri: 'file:///books/quiet/02.mp3' },
   ],
+  coverUri: null,
   id: 'book-1',
   title: 'The Quiet Library',
 };

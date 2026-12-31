@@ -85,7 +85,7 @@ export function ResumeBar({
           >
             <MaterialCommunityIcons
               aria-hidden
-              color={colors.text}
+              color={colors.foreground}
               name={isPaused ? 'play' : 'pause'}
               size={24}
             />
@@ -100,7 +100,7 @@ export function ResumeBar({
           className="size-12 shrink-0 items-center justify-center rounded-full active:bg-muted"
           onPress={onClose}
         >
-          <MaterialCommunityIcons aria-hidden color={colors.text} name="close" size={24} />
+          <MaterialCommunityIcons aria-hidden color={colors.foreground} name="close" size={24} />
         </Pressable>
       </View>
     </View>

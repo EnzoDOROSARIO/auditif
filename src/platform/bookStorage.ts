@@ -94,6 +94,7 @@ function buildBook(bookId: string, manifest: Manifest): Book {
 
   return {
     chapters: [makeChapter(first), ...rest.map((chapter) => makeChapter(chapter))],
+    coverUri: null,
     id: bookId,
     title: manifest.title,
   };

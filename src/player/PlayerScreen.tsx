@@ -34,7 +34,7 @@ function PlayPauseButton({
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
-      className="size-24 items-center justify-center rounded-full bg-accent active:opacity-80"
+      className="size-24 items-center justify-center rounded-full bg-foreground active:opacity-80"
       onPress={onPress}
     >
       {isPause ? (
@@ -67,7 +67,7 @@ function SkipButton({
       disabled={disabled}
       onPress={onPress}
     >
-      <MaterialCommunityIcons aria-hidden color={colors.text} name={icon} size={36} />
+      <MaterialCommunityIcons aria-hidden color={colors.foreground} name={icon} size={36} />
     </Pressable>
   );
 }
@@ -127,13 +127,13 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
                 'Accessibility label for the playback position slider on the player screen',
               )}
               disabled={seekDisabled}
-              maximumTrackTintColor={colors.track}
+              maximumTrackTintColor={colors.border}
               maximumValue={duration ?? 1}
-              minimumTrackTintColor={colors.accent}
+              minimumTrackTintColor={colors.foreground}
               minimumValue={0}
               onValueChange={(value) => player.send({ position: value, type: 'seekBar.dragged' })}
               style={{ width: '100%' }}
-              thumbTintColor={colors.accent}
+              thumbTintColor={colors.foreground}
               value={position}
             />
           </View>

@@ -10,6 +10,7 @@ const book: Book = {
     { name: 'The First Room', uri: 'file:///books/quiet/01.mp3' },
     { name: 'The Last Shelf', uri: 'file:///books/quiet/02.mp3' },
   ],
+  coverUri: null,
   id: 'book-1',
   title: 'The Quiet Library',
 };
@@ -23,6 +24,7 @@ const threeChapterBook: Book = {
     { name: 'Afternoon', uri: 'file:///books/evenings/02.mp3' },
     { name: 'Evening', uri: 'file:///books/evenings/03.mp3' },
   ],
+  coverUri: null,
   id: 'book-2',
   title: 'Three Evenings',
 };

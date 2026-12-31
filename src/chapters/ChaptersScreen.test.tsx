@@ -14,6 +14,7 @@ const book: Book = {
     { name: 'The Storm', uri: 'file:///books/quiet/002.mp3' },
     { name: 'The Harbor', uri: 'file:///books/quiet/003.mp3' },
   ],
+  coverUri: null,
   id: 'quiet-library',
   title: 'The Quiet Library',
 };
@@ -24,12 +25,14 @@ const duplicateNamesBook: Book = {
     { name: 'The Long Night', uri: 'file:///books/echoes/002.mp3' },
     { name: 'Interlude', uri: 'file:///books/echoes/003.mp3' },
   ],
+  coverUri: null,
   id: 'echoes',
   title: 'Book of Echoes',
 };
 
 const singleChapterBook: Book = {
   chapters: [{ name: 'Only Chapter', uri: 'file:///books/single/001.mp3' }],
+  coverUri: null,
   id: 'single',
   title: 'One File Book',
 };

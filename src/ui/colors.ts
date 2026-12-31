@@ -1,9 +1,11 @@
 const colors = {
-  accent: '#7e22ce',
-  background: '#fff',
+  background: '#ffffff',
+  border: '#e6e6e6',
+  foreground: '#111111',
   muted: '#ededed',
-  text: '#111',
-  track: '#c4c4c4',
+  secondary: '#6b6b6b',
+  strip: '#1f1f1f',
+  tileIcon: '#8a8a8a',
 };
 
 export type ColorName = keyof typeof colors;

@@ -17,6 +17,7 @@ const savedBook: Book = {
     { name: 'Chapter 1', uri: `${bookUri}/001.m4a` },
     { name: 'Chapter 2', uri: `${bookUri}/002.m4a` },
   ],
+  coverUri: null,
   id: bookId,
   title: 'Tidewater',
 };

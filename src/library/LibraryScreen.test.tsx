@@ -17,6 +17,7 @@ const LOAD_FAILED_MESSAGE = 'Your books could not be loaded.';
 
 const makeBook = (id: string, title: string): Book => ({
   chapters: [{ name: id, uri: `file:///${id}.mp3` }],
+  coverUri: null,
   id,
   title,
 });

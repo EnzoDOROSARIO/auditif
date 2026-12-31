@@ -8,6 +8,7 @@ const book: Book = {
     { name: 'The Opening', uri: 'file:///books/quiet/001.mp3' },
     { name: 'The Storm', uri: 'file:///books/quiet/002.mp3' },
   ],
+  coverUri: null,
   id: 'quiet-library',
   title: 'The Quiet Library',
 };

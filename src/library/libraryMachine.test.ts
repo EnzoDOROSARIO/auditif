@@ -6,6 +6,7 @@ import type { FolderPickResult, PickedAudioFolder } from './PickedFolder.ts';
 
 const makeBook = (id: string, title: string): Book => ({
   chapters: [{ name: id, uri: `file:///${id}.mp3` }],
+  coverUri: null,
   id,
   title,
 });
