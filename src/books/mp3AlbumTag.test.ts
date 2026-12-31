@@ -267,3 +267,25 @@ test.each([
   const body = frame(3, 'TALB', data);
   expect(await readMp3AlbumTag(readerFor(buildTag(3, body)))).toBeNull();
 });
+
+test.each([0, 1, 2, 3] as const)(
+  'returns null for a text frame with only encoding byte %i',
+  async (encoding) => {
+    const body = frame(3, 'TALB', Uint8Array.of(encoding));
+    expect(await readMp3AlbumTag(readerFor(buildTag(3, body)))).toBeNull();
+  },
+);
+
+test('returns null for a UTF-16 album with an incomplete byte-order mark', async () => {
+  const body = frame(3, 'TALB', concat(1, 0xff));
+  expect(await readMp3AlbumTag(readerFor(buildTag(3, body)))).toBeNull();
+});
+
+test('reads a tag inside a larger buffer with a non-zero byte offset', async () => {
+  const prefix = ascii('junk-prefix');
+  const buffer = concat(prefix, albumTag());
+  const readBytes: ReadBytes = async (offset, length) =>
+    buffer.subarray(prefix.length + offset, prefix.length + offset + length);
+
+  expect(await readMp3AlbumTag(readBytes)).toBe('Dune');
+});

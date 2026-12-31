@@ -1,4 +1,4 @@
-import { readExact, walkId3Frames } from './mp3Id3Tag.ts';
+import { readExact, uint32, viewOf, walkId3Frames } from './mp3Id3Tag.ts';
 import type { Id3Frame, ReadBytes } from './mp3Id3Tag.ts';
 
 export type { ReadBytes } from './mp3Id3Tag.ts';
@@ -33,6 +33,7 @@ type HeaderReader = {
   readonly ensure: (needed: number) => Promise<boolean>;
   readonly loaded: number;
   readonly loadMore: () => Promise<boolean>;
+  readonly view: DataView;
 };
 
 type PictureDimensions = {
@@ -41,19 +42,20 @@ type PictureDimensions = {
 };
 
 const matchesPrefix = (bytes: Uint8Array, prefix: Uint8Array): boolean => {
+  if (bytes.length < prefix.length) {
+    return false;
+  }
+  const bytesView = viewOf(bytes);
+  const prefixView = viewOf(prefix);
   for (let index = 0; index < prefix.length; index += 1) {
-    if (bytes[index] !== prefix[index]) {
+    if (bytesView.getUint8(index) !== prefixView.getUint8(index)) {
       return false;
     }
   }
   return true;
 };
 
-const uint16 = (bytes: Uint8Array, offset: number): number =>
-  bytes[offset] * 256 + bytes[offset + 1];
-
-const uint32 = (bytes: Uint8Array, offset: number): number =>
-  ((bytes[offset] * 256 + bytes[offset + 1]) * 256 + bytes[offset + 2]) * 256 + bytes[offset + 3];
+const uint16 = (bytes: Uint8Array, offset: number): number => viewOf(bytes).getUint16(offset);
 
 const pictureFormat = (signature: Uint8Array, imageLength: number): 'jpeg' | 'png' | null => {
   if (imageLength >= PNG_SIGNATURE.length && matchesPrefix(signature, PNG_SIGNATURE)) {
@@ -66,13 +68,16 @@ const pictureFormat = (signature: Uint8Array, imageLength: number): 'jpeg' | 'pn
 };
 
 const pngDimensions = (bytes: Uint8Array): PictureDimensions | null => {
+  if (bytes.length < 24) {
+    return null;
+  }
+  const view = viewOf(bytes);
   if (
-    bytes.length < 24 ||
     !matchesPrefix(bytes, PNG_SIGNATURE) ||
-    bytes[12] !== 0x49 ||
-    bytes[13] !== 0x48 ||
-    bytes[14] !== 0x44 ||
-    bytes[15] !== 0x52
+    view.getUint8(12) !== 0x49 ||
+    view.getUint8(13) !== 0x48 ||
+    view.getUint8(14) !== 0x44 ||
+    view.getUint8(15) !== 0x52
   ) {
     return null;
   }
@@ -83,21 +88,25 @@ const isJpegSofMarker = (marker: number): boolean =>
   marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
 
 const jpegDimensions = (bytes: Uint8Array): PictureDimensions | null => {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+  if (bytes.length < 4) {
+    return null;
+  }
+  const view = viewOf(bytes);
+  if (view.getUint8(0) !== 0xff || view.getUint8(1) !== 0xd8) {
     return null;
   }
   let offset = 2;
   while (offset + 1 < bytes.length) {
-    while (offset < bytes.length && bytes[offset] !== 0xff) {
+    while (offset < bytes.length && view.getUint8(offset) !== 0xff) {
       offset += 1;
     }
-    while (offset < bytes.length && bytes[offset] === 0xff) {
+    while (offset < bytes.length && view.getUint8(offset) === 0xff) {
       offset += 1;
     }
     if (offset >= bytes.length) {
       return null;
     }
-    const marker = bytes[offset];
+    const marker = view.getUint8(offset);
     offset += 1;
     if (marker === 0x00) {
       return null;
@@ -144,6 +153,7 @@ const pictureDimensionsWithinLimit = (format: 'jpeg' | 'png', bytes: Uint8Array)
 
 const createHeaderReader = (readBytes: ReadBytes, frame: Id3Frame): HeaderReader => {
   const buffer = new Uint8Array(Math.min(frame.size, MAX_PICTURE_HEADER_BYTES));
+  const view = viewOf(buffer);
   let loaded = 0;
   let nextChunkLength = FIRST_HEADER_CHUNK_BYTES;
 
@@ -178,6 +188,7 @@ const createHeaderReader = (readBytes: ReadBytes, frame: Id3Frame): HeaderReader
       return loaded;
     },
     loadMore,
+    view,
   };
 };
 
@@ -202,7 +213,7 @@ const parsePictureStart = async (
   if (!(await reader.ensure(1))) {
     return null;
   }
-  const encoding = reader.buffer[0];
+  const encoding = reader.view.getUint8(0);
   if (encoding > 3) {
     return null;
   }
@@ -222,7 +233,7 @@ const parsePictureStart = async (
   if (!(await reader.ensure(position + 1))) {
     return null;
   }
-  const kind = reader.buffer[position];
+  const kind = reader.view.getUint8(position);
   return { encoding, kind, position: position + 1 };
 };
 
@@ -238,7 +249,7 @@ const findDescriptionEnd = async (
   let cursor = position;
   while (true) {
     while (cursor + 1 < reader.loaded) {
-      if (reader.buffer[cursor] === 0 && reader.buffer[cursor + 1] === 0) {
+      if (reader.view.getUint8(cursor) === 0 && reader.view.getUint8(cursor + 1) === 0) {
         return cursor + 2;
       }
       cursor += 2;

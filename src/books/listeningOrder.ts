@@ -38,11 +38,12 @@ export function stripAudioExtension(name: string): string {
 function compareNameParts(left: string, right: string): number {
   const leftParts = splitParts(left);
   const rightParts = splitParts(right);
-  const sharedLength = Math.min(leftParts.length, rightParts.length);
 
-  for (let index = 0; index < sharedLength; index++) {
-    const leftPart = leftParts[index];
+  for (const [index, leftPart] of leftParts.entries()) {
     const rightPart = rightParts[index];
+    if (rightPart === undefined) {
+      break;
+    }
     const bothNumeric = /^\d+$/.test(leftPart) && /^\d+$/.test(rightPart);
     const difference = bothNumeric
       ? compareNumericParts(leftPart, rightPart)

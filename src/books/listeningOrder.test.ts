@@ -97,3 +97,47 @@ test('keeps equal names in their original order', () => {
 
   expect(sortInListeningOrder(files).map(({ id }) => id)).toEqual([1, 2, 3]);
 });
+
+test('sorts names without numbers case-insensitively', () => {
+  const files = [
+    { name: 'zeta.mp3' },
+    { name: 'beta.mp3' },
+    { name: 'Alpha.mp3' },
+    { name: 'Beta.mp3' },
+  ];
+
+  expect(sortInListeningOrder(files).map(({ name }) => name)).toEqual([
+    'Alpha.mp3',
+    'Beta.mp3',
+    'beta.mp3',
+    'zeta.mp3',
+  ]);
+});
+
+test('sorts names with equal numbers by their raw names', () => {
+  const files = [
+    { name: 'chapter 2.mp3' },
+    { name: 'chapter 002.mp3' },
+    { name: 'chapter 02.mp3' },
+  ];
+
+  expect(sortInListeningOrder(files).map(({ name }) => name)).toEqual([
+    'chapter 002.mp3',
+    'chapter 02.mp3',
+    'chapter 2.mp3',
+  ]);
+});
+
+test('sorts a name before a longer name that starts with it', () => {
+  const files = [
+    { name: 'Chapter 1 - part 2.mp3' },
+    { name: 'Chapter 1.mp3' },
+    { name: 'Chapter.mp3' },
+  ];
+
+  expect(sortInListeningOrder(files).map(({ name }) => name)).toEqual([
+    'Chapter.mp3',
+    'Chapter 1.mp3',
+    'Chapter 1 - part 2.mp3',
+  ]);
+});

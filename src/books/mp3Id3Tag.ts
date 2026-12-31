@@ -20,11 +20,18 @@ export type Id3WalkResult<T> =
 
 const FRAME_ID = /^[A-Z0-9]+$/;
 
+export const viewOf = (bytes: Uint8Array): DataView =>
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
 const synchsafe = (bytes: Uint8Array, offset: number): number | null => {
+  if (offset < 0 || offset + 4 > bytes.length) {
+    return null;
+  }
+  const view = viewOf(bytes);
   let value = 0;
   for (let index = offset; index < offset + 4; index += 1) {
-    const byte = bytes[index];
-    if (byte === undefined || byte > 0x7f) {
+    const byte = view.getUint8(index);
+    if (byte > 0x7f) {
       return null;
     }
     value = value * 128 + byte;
@@ -32,8 +39,8 @@ const synchsafe = (bytes: Uint8Array, offset: number): number | null => {
   return value;
 };
 
-const uint32 = (bytes: Uint8Array, offset: number): number =>
-  ((bytes[offset] * 256 + bytes[offset + 1]) * 256 + bytes[offset + 2]) * 256 + bytes[offset + 3];
+export const uint32 = (bytes: Uint8Array, offset: number): number =>
+  viewOf(bytes).getUint32(offset);
 
 export const readExact = async (
   readBytes: ReadBytes,
@@ -49,11 +56,19 @@ export async function walkId3Frames<T>(
   visit: (frame: Id3Frame) => Promise<Id3FrameAction<T>>,
 ): Promise<Id3WalkResult<T>> {
   const header = await readExact(readBytes, 0, 10);
-  if (header === null || header[0] !== 0x49 || header[1] !== 0x44 || header[2] !== 0x33) {
+  if (header === null) {
     return { status: 'refused' };
   }
-  const versionByte = header[3];
-  const flags = header[5];
+  const headerView = viewOf(header);
+  if (
+    headerView.getUint8(0) !== 0x49 ||
+    headerView.getUint8(1) !== 0x44 ||
+    headerView.getUint8(2) !== 0x33
+  ) {
+    return { status: 'refused' };
+  }
+  const versionByte = headerView.getUint8(3);
+  const flags = headerView.getUint8(5);
   if (
     (versionByte !== 2 && versionByte !== 3 && versionByte !== 4) ||
     (flags & 0x80) !== 0 ||
@@ -89,9 +104,10 @@ export async function walkId3Frames<T>(
     if (frame === null) {
       return { status: 'refused' };
     }
+    const frameView = viewOf(frame);
     let isPadding = true;
     for (let index = 0; index < idLength; index += 1) {
-      if (frame[index] !== 0) {
+      if (frameView.getUint8(index) !== 0) {
         isPadding = false;
         break;
       }
@@ -102,7 +118,7 @@ export async function walkId3Frames<T>(
     const id = String.fromCharCode(...frame.subarray(0, idLength));
     const size =
       version === 2
-        ? frame[3] * 65_536 + frame[4] * 256 + frame[5]
+        ? frameView.getUint8(3) * 65_536 + frameView.getUint8(4) * 256 + frameView.getUint8(5)
         : version === 3
           ? uint32(frame, 4)
           : synchsafe(frame, 4);
@@ -112,7 +128,7 @@ export async function walkId3Frames<T>(
     const dataOffset = offset + frameHeaderSize;
     const action = await visit({
       dataOffset,
-      hasSpecialFlags: version !== 2 && frame[9] !== 0,
+      hasSpecialFlags: version !== 2 && frameView.getUint8(9) !== 0,
       id,
       size,
       tagEnd,
