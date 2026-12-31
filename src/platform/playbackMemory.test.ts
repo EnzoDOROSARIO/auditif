@@ -329,3 +329,150 @@ test('restores a playback saved before the duration is known', async () => {
     position: 0,
   });
 });
+
+const literalStoredPlaybacks: ReadonlyArray<readonly [string, string, string, RestoredPlayback]> = [
+  [
+    'known duration in the first file',
+    'playback-0.json',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":125},"sequence":1}',
+    restoredPlayback,
+  ],
+  [
+    'known duration in the second file',
+    'playback-1.json',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":125},"sequence":1}',
+    restoredPlayback,
+  ],
+  [
+    'unknown duration in the first file',
+    'playback-0.json',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":null,"position":0},"sequence":1}',
+    { ...restoredPlayback, duration: null, position: 0 },
+  ],
+  [
+    'unknown duration in the second file',
+    'playback-1.json',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":null,"position":0},"sequence":1}',
+    { ...restoredPlayback, duration: null, position: 0 },
+  ],
+];
+
+test.each(literalStoredPlaybacks)(
+  'loads a literal stored playback with %s',
+  async (_name, fileName, content, expected) => {
+    addStoredBook();
+    fs.addFile(`file:///documents/${fileName}`, content);
+
+    await expect(restore()).resolves.toEqual(expected);
+  },
+);
+
+test('loads the newest literal playback file', async () => {
+  addStoredBook();
+  fs.addFile(
+    'file:///documents/playback-0.json',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":125},"sequence":1}',
+  );
+  fs.addFile(
+    'file:///documents/playback-1.json',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":300},"sequence":2}',
+  );
+
+  await expect(restore()).resolves.toEqual({ ...restoredPlayback, position: 300 });
+});
+
+const damagedLiteralRecords: ReadonlyArray<readonly [string, string]> = [
+  ['invalid JSON', 'not json'],
+  [
+    'a missing field',
+    '{"sequence":1,"playback":{"bookId":"book0001","chapterIndex":1,"duration":640}}',
+  ],
+  [
+    'a wrong type',
+    '{"sequence":1,"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":"125"}}',
+  ],
+  [
+    'a negative sequence',
+    '{"sequence":-1,"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":125}}',
+  ],
+  [
+    'a fractional sequence',
+    '{"sequence":1.5,"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":125}}',
+  ],
+  [
+    'a chapter index outside the book',
+    '{"sequence":1,"playback":{"bookId":"book0001","chapterIndex":2,"duration":640,"position":125}}',
+  ],
+  [
+    'a position after the end',
+    '{"sequence":1,"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":641}}',
+  ],
+];
+
+test.each(damagedLiteralRecords)(
+  'restores nothing from a literal record with %s',
+  async (_name, content) => {
+    addStoredBook();
+    fs.addFile('file:///documents/playback-1.json', content);
+
+    await expect(restore()).resolves.toBeNull();
+  },
+);
+
+test('ignores a literal damaged file and loads the other one', async () => {
+  addStoredBook();
+  fs.addFile('file:///documents/playback-0.json', '{"sequence":-1,"playback":null}');
+  fs.addFile(
+    'file:///documents/playback-1.json',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":125},"sequence":1}',
+  );
+
+  await expect(restore()).resolves.toEqual(restoredPlayback);
+});
+
+test('ignores extra fields in literal stored records', async () => {
+  addStoredBook();
+  fs.addFile(
+    'file:///documents/playback-1.json',
+    '{"extra":"ignored","playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"extra":1,"position":125},"sequence":1}',
+  );
+
+  await expect(restore()).resolves.toEqual(restoredPlayback);
+});
+
+const unusableNewestLiterals: ReadonlyArray<readonly [string, string]> = [
+  [
+    'a 1e999 duration',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":1e999,"position":0},"sequence":2}',
+  ],
+  [
+    'a 1e999 position',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":1e999},"sequence":2}',
+  ],
+  [
+    'a chapter index outside the book',
+    '{"playback":{"bookId":"book0001","chapterIndex":2,"duration":640,"position":125},"sequence":2}',
+  ],
+  [
+    'a position after the end',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":641},"sequence":2}',
+  ],
+  [
+    'a zero duration',
+    '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":0,"position":0},"sequence":2}',
+  ],
+];
+
+test.each(unusableNewestLiterals)(
+  'does not fall back to the older good record when the newest has %s',
+  async (_name, newest) => {
+    addStoredBook();
+    fs.addFile(
+      'file:///documents/playback-0.json',
+      '{"playback":{"bookId":"book0001","chapterIndex":1,"duration":640,"position":125},"sequence":1}',
+    );
+    fs.addFile('file:///documents/playback-1.json', newest);
+
+    await expect(restore()).resolves.toBeNull();
+  },
+);

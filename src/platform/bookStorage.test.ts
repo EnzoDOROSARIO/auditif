@@ -623,3 +623,143 @@ test('does not read a cover when the first chapter is not an mp3', async () => {
   expect(coverReader.readMp3CoverPicture).not.toHaveBeenCalled();
   expect(fs.state.openCalls).toEqual([]);
 });
+
+test('loads literal stored manifests with one and several chapters, with and without a cover', async () => {
+  fs.addDirectory('file:///documents/books/onebook1');
+  fs.addFile(
+    'file:///documents/books/onebook1/book.json',
+    '{"chapters":[{"fileName":"001.mp3","name":"01"}],"title":"One"}',
+  );
+  fs.addFile('file:///documents/books/onebook1/001.mp3', 'audio');
+  fs.addFile('file:///documents/books/onebook1/cover.jpg', 'jpeg');
+
+  fs.addDirectory('file:///documents/books/twobooks');
+  fs.addFile(
+    'file:///documents/books/twobooks/book.json',
+    '{"chapters":[{"fileName":"001.m4a","name":"Chapter 2"},{"fileName":"002.mp3","name":"Chapter 10"}],"title":"Two"}',
+  );
+  fs.addFile('file:///documents/books/twobooks/001.m4a', 'first');
+  fs.addFile('file:///documents/books/twobooks/002.mp3', 'second');
+
+  fs.addDirectory('file:///documents/books/threebks');
+  fs.addFile(
+    'file:///documents/books/threebks/book.json',
+    '{"chapters":[{"fileName":"001.mp3","name":"01"}],"title":"Three"}',
+  );
+  fs.addFile('file:///documents/books/threebks/001.mp3', 'audio');
+
+  fs.addDirectory('file:///documents/books/fourbook');
+  fs.addFile(
+    'file:///documents/books/fourbook/book.json',
+    '{"chapters":[{"fileName":"001.m4a","name":"Chapter 2"},{"fileName":"002.mp3","name":"Chapter 10"}],"title":"Four"}',
+  );
+  fs.addFile('file:///documents/books/fourbook/001.m4a', 'first');
+  fs.addFile('file:///documents/books/fourbook/002.mp3', 'second');
+  fs.addFile('file:///documents/books/fourbook/cover.png', 'png');
+
+  await expect(loadAll()).resolves.toEqual([
+    {
+      chapters: [
+        { name: 'Chapter 2', uri: 'file:///documents/books/fourbook/001.m4a' },
+        { name: 'Chapter 10', uri: 'file:///documents/books/fourbook/002.mp3' },
+      ],
+      coverUri: 'file:///documents/books/fourbook/cover.png',
+      id: 'fourbook',
+      title: 'Four',
+    },
+    {
+      chapters: [{ name: '01', uri: 'file:///documents/books/onebook1/001.mp3' }],
+      coverUri: 'file:///documents/books/onebook1/cover.jpg',
+      id: 'onebook1',
+      title: 'One',
+    },
+    {
+      chapters: [{ name: '01', uri: 'file:///documents/books/threebks/001.mp3' }],
+      coverUri: null,
+      id: 'threebks',
+      title: 'Three',
+    },
+    {
+      chapters: [
+        { name: 'Chapter 2', uri: 'file:///documents/books/twobooks/001.m4a' },
+        { name: 'Chapter 10', uri: 'file:///documents/books/twobooks/002.mp3' },
+      ],
+      coverUri: null,
+      id: 'twobooks',
+      title: 'Two',
+    },
+  ]);
+  await expect(loadOne('fourbook')).resolves.toMatchObject({ id: 'fourbook' });
+  await expect(loadOne('onebook1')).resolves.toMatchObject({ id: 'onebook1' });
+  await expect(loadOne('twobooks')).resolves.toMatchObject({ id: 'twobooks' });
+});
+
+test('reads literal damaged manifests the same way and keeps the other books', async () => {
+  const validDirectory = storeBookWithoutCover('valid001', '001.mp3', 'Valid');
+  const damaged: ReadonlyArray<readonly [string, string]> = [
+    ['invalid1', 'not json'],
+    ['missing1', '{"chapters":[{"fileName":"001.mp3"}],"title":"Missing"}'],
+    ['wrongty1', '{"chapters":[{"fileName":1,"name":"01"}],"title":"Wrong"}'],
+    ['empty001', '{"chapters":[],"title":"Empty"}'],
+  ];
+  for (const [id, text] of damaged) {
+    fs.addDirectory(`file:///documents/books/${id}`);
+    fs.addFile(`file:///documents/books/${id}/001.mp3`, 'audio');
+    fs.addFile(`file:///documents/books/${id}/book.json`, text);
+  }
+
+  const loaded = await loadAll();
+
+  expect(loaded).toEqual([
+    {
+      chapters: [{ name: 'First Chapter', uri: `${validDirectory}/001.mp3` }],
+      coverUri: null,
+      id: 'valid001',
+      title: 'Valid',
+    },
+  ]);
+  for (const [id] of damaged) {
+    expect(fs.hasDirectory(`file:///documents/books/${id}`)).toBe(true);
+    expect(fs.hasFile(`file:///documents/books/${id}/book.json`)).toBe(true);
+  }
+  await expect(loadOne('empty001')).resolves.toBeNull();
+  await expect(loadOne('missing1')).resolves.toBeNull();
+  await expect(loadOne('wrongty1')).resolves.toBeNull();
+});
+
+test('ignores extra fields in a literal stored manifest', async () => {
+  fs.addDirectory('file:///documents/books/extras01');
+  fs.addFile(
+    'file:///documents/books/extras01/book.json',
+    '{"chapters":[{"fileName":"001.mp3","extra":true,"name":"Chapter 1"}],"title":"Extras","version":2}',
+  );
+  fs.addFile('file:///documents/books/extras01/001.mp3', 'audio');
+
+  await expect(loadAll()).resolves.toEqual([
+    {
+      chapters: [{ name: 'Chapter 1', uri: 'file:///documents/books/extras01/001.mp3' }],
+      coverUri: null,
+      id: 'extras01',
+      title: 'Extras',
+    },
+  ]);
+});
+
+test('keeps a folder whose name is not a book id when it has a manifest, but does not list it', async () => {
+  storeBookWithoutCover('valid002', '001.mp3', 'Valid');
+  fs.addDirectory('file:///documents/books/Not a book');
+  fs.addFile(
+    'file:///documents/books/Not a book/book.json',
+    '{"chapters":[{"fileName":"001.mp3","name":"01"}],"title":"Bad name"}',
+  );
+  fs.addFile('file:///documents/books/Not a book/001.mp3', 'audio');
+  fs.addDirectory('file:///documents/books/no manifest');
+  fs.addFile('file:///documents/books/no manifest/001.mp3', 'audio');
+
+  const loaded = await loadAll();
+
+  expect(loaded.map(({ id }) => id)).toEqual(['valid002']);
+  expect(fs.hasDirectory('file:///documents/books/Not a book')).toBe(true);
+  expect(fs.hasFile('file:///documents/books/Not a book/book.json')).toBe(true);
+  expect(fs.hasDirectory('file:///documents/books/no manifest')).toBe(false);
+});

@@ -1,41 +1,33 @@
 import { File, Paths } from 'expo-file-system';
 import { createAsyncLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import { bookIdSchema } from '../books/BookId.ts';
+import { chapterAt, chapterIndexIn } from '../books/ChapterIndex.ts';
 import type { RestoredPlayback, SavedPlayback } from '../player/savedPlayback.ts';
+import { secondsSchema, type Seconds } from '../player/seconds.ts';
+import { z } from '../zod.ts';
 import { readStoredBook } from './bookStorage.ts';
 
-type StoredRecord = {
-  readonly playback: SavedPlayback | null;
-  readonly sequence: number;
-};
+const anyNumberSchema = z.custom<number>((value) => typeof value === 'number');
+
+const rawPlaybackSchema = z.object({
+  bookId: z.string(),
+  chapterIndex: anyNumberSchema,
+  duration: anyNumberSchema.nullable(),
+  position: anyNumberSchema,
+});
+
+const storedRecordSchema = z.object({
+  playback: rawPlaybackSchema.nullable(),
+  sequence: z.int().nonnegative(),
+});
+
+type RawPlayback = z.infer<typeof rawPlaybackSchema>;
+type StoredRecord = z.infer<typeof storedRecordSchema>;
 
 const playbackFileNames = ['playback-0.json', 'playback-1.json'] as const;
 
 let newestRecord: StoredRecord | null | undefined;
-
-function parseSavedPlayback(value: unknown): SavedPlayback | null {
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-  if (
-    !('bookId' in value) ||
-    !('chapterIndex' in value) ||
-    !('duration' in value) ||
-    !('position' in value)
-  ) {
-    return null;
-  }
-  const { bookId, chapterIndex, duration, position } = value;
-  if (
-    typeof bookId !== 'string' ||
-    typeof chapterIndex !== 'number' ||
-    (duration !== null && typeof duration !== 'number') ||
-    typeof position !== 'number'
-  ) {
-    return null;
-  }
-  return { bookId, chapterIndex, duration, position };
-}
 
 function parseStoredRecord(text: string): StoredRecord | null {
   let value: unknown;
@@ -44,21 +36,8 @@ function parseStoredRecord(text: string): StoredRecord | null {
   } catch {
     return null;
   }
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-  if (!('sequence' in value) || !('playback' in value)) {
-    return null;
-  }
-  const { playback, sequence } = value;
-  if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence < 0) {
-    return null;
-  }
-  if (playback === null) {
-    return { playback: null, sequence };
-  }
-  const savedPlayback = parseSavedPlayback(playback);
-  return savedPlayback === null ? null : { playback: savedPlayback, sequence };
+  const parsed = storedRecordSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function readStoredRecord(fileName: string): StoredRecord | null {
@@ -100,7 +79,7 @@ function samePlayback(left: SavedPlayback | null, right: SavedPlayback | null): 
   );
 }
 
-function hasUsableProgress({ duration, position }: SavedPlayback): boolean {
+function hasUsableProgress({ duration, position }: RawPlayback): boolean {
   if (!Number.isFinite(position) || position < 0) {
     return false;
   }
@@ -128,25 +107,39 @@ async function readPlaybackBook(bookId: string): Promise<Book | null> {
 
 export const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
   run: async () => {
-    const playback = loadNewestRecord()?.playback ?? null;
-    if (playback === null || !hasUsableProgress(playback)) {
+    const newest = loadNewestRecord();
+    if (newest === null || newest.playback === null) {
+      return null;
+    }
+    const { playback } = newest;
+    if (!hasUsableProgress(playback)) {
       return null;
     }
 
-    const book = await readPlaybackBook(playback.bookId);
+    const bookId = bookIdSchema.safeParse(playback.bookId);
+    const position = secondsSchema.safeParse(playback.position);
+    if (!bookId.success || !position.success) {
+      return null;
+    }
+    let duration: Seconds | null = null;
+    if (playback.duration !== null) {
+      const parsedDuration = secondsSchema.safeParse(playback.duration);
+      if (!parsedDuration.success) {
+        return null;
+      }
+      duration = parsedDuration.data;
+    }
+
+    const book = await readPlaybackBook(bookId.data);
     if (book === null) {
       return null;
     }
 
-    const { chapterIndex } = playback;
-    if (
-      !Number.isInteger(chapterIndex) ||
-      chapterIndex < 0 ||
-      chapterIndex >= book.chapters.length
-    ) {
+    const chapterIndex = chapterIndexIn(book, playback.chapterIndex);
+    if (chapterIndex === null) {
       return null;
     }
-    const chapter = book.chapters[chapterIndex];
+    const chapter = chapterAt(book, chapterIndex);
     if (!chapterFileExists(chapter.uri)) {
       return null;
     }
@@ -154,11 +147,15 @@ export const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
     return {
       book,
       chapterIndex,
-      duration: playback.duration,
-      position: playback.position,
+      duration,
+      position: position.data,
     };
   },
 });
+
+function playbackFileName(sequence: number): (typeof playbackFileNames)[number] {
+  return sequence % 2 === 0 ? playbackFileNames[0] : playbackFileNames[1];
+}
 
 function writeRecord(fileName: string, record: StoredRecord): boolean {
   try {
@@ -177,7 +174,7 @@ export function rememberPlayback(playback: SavedPlayback | null): void {
 
   const sequence = (newest?.sequence ?? 0) + 1;
   const record: StoredRecord = { playback, sequence };
-  const fileNames = newest === null ? playbackFileNames : [playbackFileNames[sequence % 2]];
+  const fileNames = newest === null ? playbackFileNames : [playbackFileName(sequence)];
   let written = false;
   for (const fileName of fileNames) {
     if (writeRecord(fileName, record)) {

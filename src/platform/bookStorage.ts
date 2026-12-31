@@ -1,34 +1,45 @@
 import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import { createAsyncLogic } from 'xstate';
-import type { Book, Chapter, NonEmptyArray } from '../books/Book.ts';
+import type { Book, Chapter } from '../books/Book.ts';
+import { bookIdSchema, type BookId } from '../books/BookId.ts';
 import { sortInListeningOrder, stripAudioExtension } from '../books/listeningOrder.ts';
 import { readMp3AlbumTag } from '../books/mp3AlbumTag.ts';
 import { readMp3CoverPicture } from '../books/mp3CoverPicture.ts';
 import type { ReadBytes } from '../books/mp3Id3Tag.ts';
 import type { PickedAudioFolder } from '../library/PickedFolder.ts';
+import { z } from '../zod.ts';
 
 const manifestName = 'book.json';
-const bookIdPattern = /^[0-9a-z]{8,32}$/;
 const coverFileNames = ['cover.jpg', 'cover.png'] as const;
 const coverTempName = 'cover.tmp';
 
 const pendingCoverReads = new Map<string, Promise<string | null>>();
 
-type StoredChapter = { readonly fileName: string; readonly name: string };
-type Manifest = { readonly chapters: NonEmptyArray<StoredChapter>; readonly title: string };
+const storedChapterSchema = z.object({
+  fileName: z.string(),
+  name: z.string(),
+});
+
+const manifestSchema = z.object({
+  chapters: z.tuple([storedChapterSchema], storedChapterSchema),
+  title: z.string(),
+});
+
+type StoredChapter = z.infer<typeof storedChapterSchema>;
+type Manifest = z.infer<typeof manifestSchema>;
 
 function getBooksDirectory(): Directory {
   return new Directory(Paths.document, 'books');
 }
 
-function getBookDirectory(bookId: string): Directory {
+function getBookDirectory(bookId: BookId): Directory {
   return new Directory(Paths.document, 'books', bookId);
 }
 
-function createBookId(): string {
+function createBookId(): BookId {
   const time = Date.now().toString(36);
   const random = Math.random().toString(36).slice(2, 12).padEnd(10, '0');
-  return `${time}${random}`;
+  return bookIdSchema.parse(`${time}${random}`);
 }
 
 function extensionOf(name: string): string {
@@ -44,10 +55,6 @@ function copiedFileName(index: number, sourceName: string): string {
   return `${String(index + 1).padStart(3, '0')}${extensionOf(sourceName)}`;
 }
 
-function isUnknownArray(value: unknown): value is ReadonlyArray<unknown> {
-  return Array.isArray(value);
-}
-
 function parseManifest(text: string): Manifest | null {
   let value: unknown;
   try {
@@ -55,42 +62,11 @@ function parseManifest(text: string): Manifest | null {
   } catch {
     return null;
   }
-
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-  if (!('title' in value) || !('chapters' in value)) {
-    return null;
-  }
-
-  const { chapters, title } = value;
-  if (typeof title !== 'string' || !isUnknownArray(chapters)) {
-    return null;
-  }
-
-  const storedChapters: Array<StoredChapter> = [];
-  for (const chapter of chapters) {
-    if (typeof chapter !== 'object' || chapter === null) {
-      return null;
-    }
-    if (!('fileName' in chapter) || !('name' in chapter)) {
-      return null;
-    }
-    const { fileName, name } = chapter;
-    if (typeof fileName !== 'string' || typeof name !== 'string') {
-      return null;
-    }
-    storedChapters.push({ fileName, name });
-  }
-
-  const [first, ...rest] = storedChapters;
-  if (first === undefined) {
-    return null;
-  }
-  return { chapters: [first, ...rest], title };
+  const parsed = manifestSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
-function buildBook(bookId: string, manifest: Manifest, coverUri: string | null): Book {
+function buildBook(bookId: BookId, manifest: Manifest, coverUri: string | null): Book {
   const directory = getBookDirectory(bookId);
   const [first, ...rest] = manifest.chapters;
   const makeChapter = (chapter: StoredChapter): Chapter => ({
@@ -166,7 +142,7 @@ function existingCoverUri(directory: Directory): string | null {
 }
 
 async function writeCoverFile(
-  bookId: string,
+  bookId: BookId,
   firstChapterFileName: string,
 ): Promise<string | null> {
   if (extensionOf(firstChapterFileName).toLowerCase() !== '.mp3') {
@@ -201,7 +177,7 @@ async function writeCoverFile(
   }
 }
 
-function coverUriForBook(bookId: string, firstChapterFileName: string): Promise<string | null> {
+function coverUriForBook(bookId: BookId, firstChapterFileName: string): Promise<string | null> {
   const directory = getBookDirectory(bookId);
   const existing = existingCoverUri(directory);
   if (existing !== null) {
@@ -291,10 +267,15 @@ export const loadBooks = createAsyncLogic<ReadonlyArray<Book>, void>({
         continue;
       }
 
+      const bookId = bookIdSchema.safeParse(entry.name);
+      if (!bookId.success) {
+        continue;
+      }
+
       const manifest = await readManifest(manifestFile);
       if (manifest) {
-        const coverUri = await coverUriForBook(entry.name, manifest.chapters[0].fileName);
-        books.push(buildBook(entry.name, manifest, coverUri));
+        const coverUri = await coverUriForBook(bookId.data, manifest.chapters[0].fileName);
+        books.push(buildBook(bookId.data, manifest, coverUri));
       }
     }
 
@@ -305,11 +286,13 @@ export const loadBooks = createAsyncLogic<ReadonlyArray<Book>, void>({
 });
 
 export async function readStoredBook(bookId: string): Promise<Book | null> {
-  if (!bookIdPattern.test(bookId)) {
+  const parsedBookId = bookIdSchema.safeParse(bookId);
+  if (!parsedBookId.success) {
     return null;
   }
+  const validBookId = parsedBookId.data;
 
-  const directory = getBookDirectory(bookId);
+  const directory = getBookDirectory(validBookId);
   if (!directory.exists) {
     return null;
   }
@@ -323,8 +306,8 @@ export async function readStoredBook(bookId: string): Promise<Book | null> {
   if (manifest === null) {
     return null;
   }
-  const coverUri = await coverUriForBook(bookId, manifest.chapters[0].fileName);
-  return buildBook(bookId, manifest, coverUri);
+  const coverUri = await coverUriForBook(validBookId, manifest.chapters[0].fileName);
+  return buildBook(validBookId, manifest, coverUri);
 }
 
 export const loadBook = createAsyncLogic<Book | null, { bookId: string }>({
