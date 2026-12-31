@@ -1,7 +1,12 @@
 import { fbs } from 'fbtee';
 import { useRef } from 'react';
 import { View } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import {
+  GestureDetector,
+  useCompetingGestures,
+  usePanGesture,
+  useTapGesture,
+} from 'react-native-gesture-handler';
 import { formatPlaybackTime } from './formatPlaybackTime.ts';
 
 const DRAG_THRESHOLD = 8;
@@ -15,9 +20,6 @@ type SeekBarProps = {
 
 export function SeekBar({ disabled, duration, onSeek, position }: SeekBarProps) {
   const trackWidth = useRef(0);
-  const startX = useRef(0);
-  const startY = useRef(0);
-  const dragging = useRef(false);
 
   const seekAt = (x: number) => {
     if (duration === null || duration <= 0 || trackWidth.current <= 0) {
@@ -27,35 +29,30 @@ export function SeekBar({ disabled, duration, onSeek, position }: SeekBarProps) 
     onSeek(ratio * duration);
   };
 
+  const tapGesture = useTapGesture({
+    enabled: !disabled,
+    maxDistance: DRAG_THRESHOLD,
+    maxDuration: 60_000,
+    onActivate: (event) => {
+      seekAt(event.x);
+    },
+    runOnJS: true,
+  });
+
   const panGesture = usePanGesture({
     activeOffsetX: [-DRAG_THRESHOLD, DRAG_THRESHOLD],
     enabled: !disabled,
     failOffsetY: [-DRAG_THRESHOLD, DRAG_THRESHOLD],
     onActivate: (event) => {
-      dragging.current = true;
       seekAt(event.x);
     },
-    onBegin: (event) => {
-      dragging.current = false;
-      startX.current = event.x;
-      startY.current = event.y;
-    },
-    onFinalize: (event) => {
-      if (
-        !dragging.current &&
-        Math.hypot(event.x - startX.current, event.y - startY.current) <= DRAG_THRESHOLD
-      ) {
-        seekAt(event.x);
-      }
-      dragging.current = false;
-    },
     onUpdate: (event) => {
-      if (dragging.current) {
-        seekAt(event.x);
-      }
+      seekAt(event.x);
     },
     runOnJS: true,
   });
+
+  const gesture = useCompetingGestures(tapGesture, panGesture);
 
   const max = duration ?? 1;
   const current = duration === null ? position : Math.min(Math.max(position, 0), duration);
@@ -71,7 +68,7 @@ export function SeekBar({ disabled, duration, onSeek, position }: SeekBarProps) 
   };
 
   return (
-    <GestureDetector gesture={panGesture}>
+    <GestureDetector gesture={gesture}>
       <View
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         accessibilityLabel={fbs(

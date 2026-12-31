@@ -16,11 +16,10 @@ import { renderScreen } from './renderScreen.tsx';
 const routerMock = vi.hoisted(() => ({
   back: vi.fn(),
   canGoBack: vi.fn(),
+  dismissTo: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
 }));
-
-const redirects = vi.hoisted(() => [] as Array<string>);
 
 const searchParams = vi.hoisted(() => ({
   current: {} as Record<string, string>,
@@ -36,15 +35,17 @@ const audioState = vi.hoisted(() => ({
   inputs: [] as Array<AudioInput>,
 }));
 
-vi.mock('expo-router', () => ({
-  Redirect: ({ href }: { readonly href: string }) => {
-    redirects.push(href);
-    return null;
-  },
-  router: routerMock,
-  useLocalSearchParams: () => searchParams.current,
-  useRouter: () => routerMock,
-}));
+vi.mock('expo-router', async () => {
+  const { useEffect } = await import('react');
+  return {
+    router: routerMock,
+    useFocusEffect: (effect: () => void) => {
+      useEffect(effect, [effect]);
+    },
+    useLocalSearchParams: () => searchParams.current,
+    useRouter: () => routerMock,
+  };
+});
 
 vi.mock('../platform/bookStorage.ts', async () => {
   const { createAsyncLogic: createAsyncLogicMock } = await import('xstate');
@@ -114,9 +115,9 @@ function renderScreenWithPlayer(element: ReactElement, restored: RestoredPlaybac
 }
 
 beforeEach(() => {
-  redirects.length = 0;
   routerMock.back.mockReset();
   routerMock.canGoBack.mockReset();
+  routerMock.dismissTo.mockReset();
   routerMock.push.mockReset();
   routerMock.replace.mockReset();
   searchParams.current = {};
@@ -210,12 +211,13 @@ test('player route shows the chapter restored in the player context', async () =
   ]);
 });
 
-test('player route with nothing playing redirects to the catalogue', async () => {
+test('player route with nothing playing returns to the existing catalogue', async () => {
   renderScreenWithPlayer(<PlayerRoute />);
 
   await vi.waitFor(() => {
-    expect(redirects).toEqual(['/']);
+    expect(routerMock.dismissTo).toHaveBeenCalledWith('/');
   });
+  expect(routerMock.replace).not.toHaveBeenCalled();
 });
 
 test('chapter list back goes back when history exists and replaces with the catalogue otherwise', async () => {

@@ -134,7 +134,8 @@ export function LibraryScreen({ machine, onOpenBook, resumeBar }: LibraryScreenP
       <View className="flex-row items-center justify-between gap-3 px-5 pt-4 pb-3">
         <Text
           accessibilityRole="header"
-          className="text-[2.125rem] font-bold tracking-tight text-foreground"
+          className="flex-1 text-[2.125rem] font-bold tracking-tight text-foreground"
+          numberOfLines={1}
         >
           <fbt desc="Title of the library screen">Auditif</fbt>
         </Text>

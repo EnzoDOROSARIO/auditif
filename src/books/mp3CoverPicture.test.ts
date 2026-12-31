@@ -327,6 +327,37 @@ test('skips DHT, JPG and DAC markers before the JPEG frame header', async () => 
   });
 });
 
+test('refuses an oversized picture after reading only the start', async () => {
+  const image = concat(pngImage(4097, 4096), new Uint8Array(1024 * 1024));
+  const data = apicData(3, 'image/png', 3, '', image);
+  const file = buildTag(3, frame(3, 'APIC', data));
+  const imageStart = 10 + 10 + data.length - image.length;
+  const { readBytes, reads } = recordReads(file);
+
+  await expect(readMp3CoverPicture(readBytes)).resolves.toBeNull();
+  expect(reads.length).toBeGreaterThan(0);
+  expect(Math.max(...reads.map(({ length, offset }) => offset + length))).toBeLessThanOrEqual(
+    imageStart + 64 * 1024,
+  );
+  expect(reads.reduce((sum, { length }) => sum + length, 0)).toBeLessThan(image.length);
+});
+
+test('skips stray bytes between JPEG segments', async () => {
+  const image = concat(
+    Uint8Array.of(0xff, 0xd8, 0xff, 0xe1),
+    uint(6, 2),
+    Uint8Array.of(0x45, 0x78, 0x69, 0x66),
+    Uint8Array.of(0x00, 0x11, 0x22),
+    JPEG_IMAGE.slice(2),
+  );
+  const body = frame(3, 'APIC', apicData(3, 'image/jpeg', 3, 'Front', image));
+
+  await expect(readMp3CoverPicture(readerFor(buildTag(3, body)))).resolves.toEqual({
+    bytes: image,
+    format: 'jpeg',
+  });
+});
+
 test('refuses a picture over 10 MB', async () => {
   const image = new Uint8Array(10 * 1024 * 1024 + 1);
   image.set(JPEG_IMAGE);

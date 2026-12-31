@@ -1,5 +1,5 @@
-import { useWindowDimensions } from 'react-native';
 import { Image, View } from 'react-native';
+import { useSafeAreaFrame } from 'react-native-safe-area-context';
 import colors from '../ui/colors.ts';
 
 type PlayerBackdropProps = {
@@ -10,7 +10,7 @@ const SAMPLE_WIDTH = 24;
 const BLUR_RADIUS = 400;
 
 export function PlayerBackdrop({ coverUri }: PlayerBackdropProps) {
-  const { height, width } = useWindowDimensions();
+  const { height, width } = useSafeAreaFrame();
   const hiddenProps = {
     accessibilityElementsHidden: true,
     'aria-hidden': true,

@@ -1,4 +1,5 @@
-import { Redirect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback } from 'react';
 import { PlayerContext } from '../player/PlayerContext.ts';
 import { PlayerScreen } from '../player/PlayerScreen.tsx';
 
@@ -9,8 +10,16 @@ export default function PlayerRoute() {
     snapshot.matches('nothingPlaying'),
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      if (isNothingPlaying) {
+        router.dismissTo('/');
+      }
+    }, [isNothingPlaying, router]),
+  );
+
   if (isNothingPlaying) {
-    return <Redirect href="/" />;
+    return null;
   }
 
   const handleBack = () => {

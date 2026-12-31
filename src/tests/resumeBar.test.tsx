@@ -82,6 +82,15 @@ vi.mock('expo-router', async () => {
       }
     },
     canGoBack: () => nav.previous.length > 0,
+    dismissTo(href: unknown) {
+      const target = resolveRoute(href);
+      const index = nav.previous.findIndex((route) => route.pathname === target.pathname);
+      if (index >= 0) {
+        nav.previous.splice(index);
+      }
+      nav.current = target;
+      notifyRouter();
+    },
     push(href: unknown, options?: unknown) {
       nav.pushes.push({ href, options });
       nav.previous.push(nav.current);
@@ -103,6 +112,9 @@ vi.mock('expo-router', async () => {
     },
     router,
     Stack: () => null,
+    useFocusEffect: (effect: () => void) => {
+      React.useEffect(effect, [effect]);
+    },
     useLocalSearchParams: () => nav.current.params,
     useRouter: () => router,
   };

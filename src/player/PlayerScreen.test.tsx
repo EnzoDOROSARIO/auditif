@@ -1216,6 +1216,39 @@ test('a tap on the bar seeks to that place only when the finger lifts', async ()
   }
 });
 
+test('a press held 700 ms without moving then lifted seeks once', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
+  const slider = getSlider(screen);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    await act(async () => {
+      dispatchPointer(slider.element, 'pointerdown', 100, SEEK_BAR_Y);
+      await Promise.resolve();
+    });
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+    await act(async () => {
+      dispatchPointer(slider.element, 'pointerup', 100, SEEK_BAR_Y);
+      await Promise.resolve();
+    });
+    await settleGestures();
+    expect(getSlider(screen).value).toBe('50');
+    expectTimes(screen, '0:50', '-0:50');
+    expect(seekCommands(screen)).toEqual([]);
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(seekCommands(screen)).toEqual([{ position: 50, type: 'audio.seek', uri: firstUri }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test('a horizontal drag follows the finger by its place on the bar even when it drifts down', async () => {
   const screen = renderPlayer();
   await screen.findByText(book.chapters[0].name);
@@ -1253,6 +1286,33 @@ test('a horizontal drag follows the finger by its place on the bar even when it 
       vi.advanceTimersByTime(250);
     });
     expect(seekCommands(screen)).toEqual([{ position: 80, type: 'audio.seek', uri: firstUri }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a cancelled touch on the bar sends nothing', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
+  const slider = getSlider(screen);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    await act(async () => {
+      dispatchPointer(slider.element, 'pointerdown', 100, SEEK_BAR_Y);
+      dispatchPointer(slider.element, 'pointermove', 101, SEEK_BAR_Y);
+      dispatchPointer(slider.element, 'pointercancel', 101, SEEK_BAR_Y);
+      await Promise.resolve();
+    });
+    await settleGestures();
+    expect(getSlider(screen).value).toBe('10');
+    expectTimes(screen, '0:10', '-1:30');
+
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(seekCommands(screen)).toEqual([]);
   } finally {
     vi.useRealTimers();
   }

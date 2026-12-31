@@ -2,9 +2,13 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useSelector } from '@xstate/react';
 import { fbs } from 'fbtee';
 import type { ReactNode } from 'react';
-import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  useSafeAreaFrame,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import type { ActorRefFrom } from 'xstate';
 import { BookCover } from '../ui/BookCover.tsx';
 import colors from '../ui/colors.ts';
@@ -19,6 +23,24 @@ type PlayerScreenProps = {
   readonly onBack: () => void;
   readonly player: ActorRefFrom<PlayerMachine>;
 };
+
+const MAX_TEXT_SCALE = 1.4;
+const CHAPTER_LINES = 2;
+const CHAPTER_LINE_HEIGHT = 28;
+const TITLE_LINE_HEIGHT = 28;
+const TIME_LINE_HEIGHT = 20;
+const MIN_TIME_HEIGHT = 24;
+const GRABBER_TOP_PADDING = 8;
+const GRABBER_HEIGHT = 44;
+const CONTENT_TOP_PADDING = 8;
+const COVER_SIDE_MARGIN = 64;
+const COVER_TITLE_GAP = 20;
+const TITLE_GAP = 4;
+const SEEK_TOP_GAP = 20;
+const SEEK_BAR_HEIGHT = 44;
+const SEEK_TIME_GAP = 8;
+const CONTROLS_TOP_PADDING = 8;
+const CONTROLS_HEIGHT = 72;
 
 function PlayPauseButton({
   isPause,
@@ -79,16 +101,17 @@ function PlayerErrorMessage({ children }: { readonly children: ReactNode }) {
       accessibilityLiveRegion="polite"
       accessibilityRole="alert"
       className="text-center text-lg text-white"
-      maxFontSizeMultiplier={1.4}
+      maxFontSizeMultiplier={MAX_TEXT_SCALE}
     >
       {children}
     </Text>
   );
 }
 
-export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
+function PlayerSheet({ onBack, player }: PlayerScreenProps) {
   const insets = useSafeAreaInsets();
-  const { fontScale, height, width } = useWindowDimensions();
+  const frame = useSafeAreaFrame();
+  const { fontScale } = useWindowDimensions();
   const snapshot = useSelector(player, (current) => current);
   const book = snapshot.context.book;
   const coverUri = book?.coverUri ?? null;
@@ -101,34 +124,45 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
     snapshot.matches('finished') ||
     snapshot.matches({ openChapter: { seekBar: 'waitingForAudio' } });
   const playbackTime = duration === null ? null : formatPlaybackTime(position, duration);
+  const textScale = Math.min(fontScale, MAX_TEXT_SCALE);
+  const fixedHeight =
+    GRABBER_TOP_PADDING +
+    GRABBER_HEIGHT +
+    CONTENT_TOP_PADDING +
+    COVER_TITLE_GAP +
+    CHAPTER_LINES * CHAPTER_LINE_HEIGHT * textScale +
+    TITLE_GAP +
+    TITLE_LINE_HEIGHT * textScale +
+    SEEK_TOP_GAP +
+    SEEK_BAR_HEIGHT +
+    SEEK_TIME_GAP +
+    Math.max(MIN_TIME_HEIGHT, TIME_LINE_HEIGHT * textScale) +
+    CONTROLS_TOP_PADDING +
+    CONTROLS_HEIGHT;
   const coverSize = Math.max(
     0,
-    Math.floor(Math.min(width - 64, height * (fontScale > 1.2 ? 0.3 : 0.39))),
+    Math.floor(
+      Math.min(
+        frame.width - COVER_SIDE_MARGIN,
+        frame.height - insets.top - insets.bottom - fixedHeight,
+      ),
+    ),
   );
 
   let content: ReactNode = null;
-  if (snapshot.matches('fileMissing')) {
+  if (snapshot.matches('fileMissing') || snapshot.matches('playbackFailed')) {
     content = (
       <View className="flex-1 items-center justify-center gap-4 px-2">
         <PlayerErrorMessage>
-          <fbt desc="Error message when the current audio file is missing from the device">
-            This audio file is missing.
-          </fbt>
-        </PlayerErrorMessage>
-        <FilledButton onPress={() => player.send({ type: 'retry' })} tone="white">
-          <Text className="text-base font-semibold text-foreground" maxFontSizeMultiplier={1.4}>
-            <fbt desc="Button to try loading or playing again">Try again</fbt>
-          </Text>
-        </FilledButton>
-      </View>
-    );
-  } else if (snapshot.matches('playbackFailed')) {
-    content = (
-      <View className="flex-1 items-center justify-center gap-4 px-2">
-        <PlayerErrorMessage>
-          <fbt desc="Error message when the audio file cannot be played">
-            This book could not be played.
-          </fbt>
+          {snapshot.matches('fileMissing') ? (
+            <fbt desc="Error message when the current audio file is missing from the device">
+              This audio file is missing.
+            </fbt>
+          ) : (
+            <fbt desc="Error message when the audio file cannot be played">
+              This book could not be played.
+            </fbt>
+          )}
         </PlayerErrorMessage>
         <FilledButton onPress={() => player.send({ type: 'retry' })} tone="white">
           <Text className="text-base font-semibold text-foreground" maxFontSizeMultiplier={1.4}>
@@ -191,7 +225,11 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
   return (
     <GestureHandlerRootView style={{ backgroundColor: colors.strip, flex: 1, overflow: 'hidden' }}>
       <PlayerBackdrop coverUri={coverUri} />
-      <View className="flex-1" style={{ paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0 }}>
+      <View
+        className="flex-1"
+        onAccessibilityEscape={onBack}
+        style={{ paddingBottom: insets.bottom, paddingTop: insets.top }}
+      >
         <View className="items-center pt-2">
           <Pressable
             accessibilityLabel={fbs(
@@ -200,7 +238,6 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
             )}
             accessibilityRole="button"
             className="h-11 w-16 items-center justify-center"
-            onAccessibilityEscape={onBack}
             onPress={onBack}
           >
             <View className="h-1 w-9 rounded-full bg-white/40" />
@@ -233,5 +270,13 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
         </View>
       </View>
     </GestureHandlerRootView>
+  );
+}
+
+export function PlayerScreen(props: PlayerScreenProps) {
+  return (
+    <SafeAreaProvider>
+      <PlayerSheet {...props} />
+    </SafeAreaProvider>
   );
 }

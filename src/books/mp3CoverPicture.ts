@@ -88,8 +88,8 @@ const jpegDimensions = (bytes: Uint8Array): PictureDimensions | null => {
   }
   let offset = 2;
   while (offset + 1 < bytes.length) {
-    if (bytes[offset] !== 0xff) {
-      return null;
+    while (offset < bytes.length && bytes[offset] !== 0xff) {
+      offset += 1;
     }
     while (offset < bytes.length && bytes[offset] === 0xff) {
       offset += 1;
@@ -130,16 +130,16 @@ const jpegDimensions = (bytes: Uint8Array): PictureDimensions | null => {
   return null;
 };
 
-const pictureDimensionsWithinLimit = (format: 'jpeg' | 'png', bytes: Uint8Array): boolean => {
-  const dimensions = format === 'png' ? pngDimensions(bytes) : jpegDimensions(bytes);
-  if (dimensions === null) {
-    return false;
-  }
-  const { height, width } = dimensions;
+const dimensionsWithinLimit = ({ height, width }: PictureDimensions): boolean => {
   if (width <= 0 || height <= 0 || width > MAX_PICTURE_PIXELS || height > MAX_PICTURE_PIXELS) {
     return false;
   }
   return width * height <= MAX_PICTURE_PIXELS;
+};
+
+const pictureDimensionsWithinLimit = (format: 'jpeg' | 'png', bytes: Uint8Array): boolean => {
+  const dimensions = format === 'png' ? pngDimensions(bytes) : jpegDimensions(bytes);
+  return dimensions !== null && dimensionsWithinLimit(dimensions);
 };
 
 const createHeaderReader = (readBytes: ReadBytes, frame: Id3Frame): HeaderReader => {
@@ -294,17 +294,22 @@ async function readKeptPicture(
   candidate: PictureCandidate,
 ): Promise<Mp3CoverPicture | null> {
   const imageStart = candidate.dataOffset + candidate.imageOffset;
-  const signature = await readExact(readBytes, imageStart, Math.min(8, candidate.imageLength));
-  if (signature === null) {
+  const startLength = Math.min(candidate.imageLength, MAX_PICTURE_HEADER_BYTES);
+  const start = await readExact(readBytes, imageStart, startLength);
+  if (start === null) {
     return null;
   }
-  const format = pictureFormat(signature, candidate.imageLength);
+  const format = pictureFormat(start, candidate.imageLength);
   if (format === null) {
     return null;
   }
+  const startDimensions = format === 'png' ? pngDimensions(start) : jpegDimensions(start);
+  if (startDimensions !== null && !dimensionsWithinLimit(startDimensions)) {
+    return null;
+  }
   const bytes =
-    candidate.imageLength === signature.length
-      ? signature
+    startLength === candidate.imageLength
+      ? start
       : await readExact(readBytes, imageStart, candidate.imageLength);
   if (bytes === null || !pictureDimensionsWithinLimit(format, bytes)) {
     return null;
