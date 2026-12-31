@@ -1,18 +1,18 @@
-import Slider from '@expo/ui/community/slider';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useSelector } from '@xstate/react';
 import { fbs } from 'fbtee';
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ActorRefFrom } from 'xstate';
-import { AlertMessage } from '../ui/AlertMessage.tsx';
-import { BackButton } from '../ui/BackButton.tsx';
 import colors from '../ui/colors.ts';
 import { FilledButton } from '../ui/FilledButton.tsx';
 import { formatPlaybackTime } from './formatPlaybackTime.ts';
+import { PlayerBackdrop } from './PlayerBackdrop.tsx';
 import type { PlayerMachine } from './playerMachine.ts';
 import { showsPauseButton } from './playerMachine.ts';
+import { SeekBar } from './SeekBar.tsx';
 
 type PlayerScreenProps = {
   readonly onBack: () => void;
@@ -34,7 +34,7 @@ function PlayPauseButton({
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
-      className="size-24 items-center justify-center rounded-full bg-foreground active:opacity-80"
+      className="size-24 items-center justify-center rounded-full bg-white/15 active:opacity-80"
       onPress={onPress}
     >
       {isPause ? (
@@ -63,12 +63,24 @@ function SkipButton({
     <Pressable
       accessibilityLabel={label}
       accessibilityRole="button"
-      className="size-16 items-center justify-center rounded-full active:bg-muted disabled:opacity-40"
+      className="size-16 items-center justify-center rounded-full active:bg-white/15 disabled:opacity-40"
       disabled={disabled}
       onPress={onPress}
     >
-      <MaterialCommunityIcons aria-hidden color={colors.foreground} name={icon} size={36} />
+      <MaterialCommunityIcons aria-hidden color={colors.background} name={icon} size={36} />
     </Pressable>
+  );
+}
+
+function PlayerErrorMessage({ children }: { readonly children: ReactNode }) {
+  return (
+    <Text
+      accessibilityLiveRegion="polite"
+      accessibilityRole="alert"
+      className="text-center text-lg text-white"
+    >
+      {children}
+    </Text>
   );
 }
 
@@ -84,16 +96,17 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
     duration === null ||
     snapshot.matches('finished') ||
     snapshot.matches({ openChapter: { seekBar: 'waitingForAudio' } });
+  const playbackTime = duration === null ? null : formatPlaybackTime(position, duration);
 
   let content: ReactNode = null;
   if (snapshot.matches('fileMissing')) {
     content = (
       <>
-        <AlertMessage>
+        <PlayerErrorMessage>
           <fbt desc="Error message when the current audio file is missing from the device">
             This audio file is missing.
           </fbt>
-        </AlertMessage>
+        </PlayerErrorMessage>
         <FilledButton onPress={() => player.send({ type: 'retry' })}>
           <Text className="text-base font-semibold text-background">
             <fbt desc="Button to try loading or playing again">Try again</fbt>
@@ -104,11 +117,11 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
   } else if (snapshot.matches('playbackFailed')) {
     content = (
       <>
-        <AlertMessage>
+        <PlayerErrorMessage>
           <fbt desc="Error message when the audio file cannot be played">
             This book could not be played.
           </fbt>
-        </AlertMessage>
+        </PlayerErrorMessage>
         <FilledButton onPress={() => player.send({ type: 'retry' })}>
           <Text className="text-base font-semibold text-background">
             <fbt desc="Button to try loading or playing again">Try again</fbt>
@@ -120,26 +133,22 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
     content = (
       <>
         <View className="w-full gap-2">
-          <View className="w-full">
-            <Slider
-              accessibilityLabel={fbs(
-                'Playback position',
-                'Accessibility label for the playback position slider on the player screen',
-              )}
-              disabled={seekDisabled}
-              maximumTrackTintColor={colors.border}
-              maximumValue={duration ?? 1}
-              minimumTrackTintColor={colors.foreground}
-              minimumValue={0}
-              onValueChange={(value) => player.send({ position: value, type: 'seekBar.dragged' })}
-              style={{ width: '100%' }}
-              thumbTintColor={colors.foreground}
-              value={position}
-            />
+          <SeekBar
+            disabled={seekDisabled}
+            duration={duration}
+            onSeek={(nextPosition) =>
+              player.send({ position: nextPosition, type: 'seekBar.dragged' })
+            }
+            position={position}
+          />
+          <View className="h-6 flex-row items-center justify-between">
+            <Text className="text-sm text-white/60 tabular-nums">
+              {playbackTime?.elapsed ?? ''}
+            </Text>
+            <Text className="text-sm text-white/60 tabular-nums">
+              {playbackTime?.remaining ?? ''}
+            </Text>
           </View>
-          <Text className="h-6 text-center text-base text-foreground/70 tabular-nums">
-            {duration === null ? '' : formatPlaybackTime(position, duration)}
-          </Text>
         </View>
         <View className="flex-row items-center justify-center gap-6">
           <SkipButton
@@ -170,33 +179,49 @@ export function PlayerScreen({ onBack, player }: PlayerScreenProps) {
   }
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={{ paddingBottom: insets.bottom, paddingTop: insets.top }}
-    >
-      <BackButton
-        label={fbs('Back', 'Accessibility label for the back button on the player screen')}
-        onPress={onBack}
-      />
-      <View className="flex-1 px-6 pt-4 pb-10">
-        <View className="gap-1">
-          {chapter ? (
-            <Text
-              accessibilityRole="header"
-              className="text-3xl font-semibold tracking-tight text-foreground"
-              numberOfLines={4}
-            >
-              {chapter.name}
-            </Text>
-          ) : null}
-          {book ? (
-            <Text className="text-base text-foreground/70" numberOfLines={2}>
-              {book.title}
-            </Text>
-          ) : null}
+    <GestureHandlerRootView style={{ backgroundColor: '#1f1f1f', flex: 1, overflow: 'hidden' }}>
+      <PlayerBackdrop coverUri={null} />
+      <View
+        className="flex-1"
+        onAccessibilityEscape={onBack}
+        style={{
+          paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0,
+        }}
+      >
+        <View className="items-center pt-2">
+          <Pressable
+            accessibilityLabel={fbs(
+              'Back',
+              'Accessibility label for the back button on the player screen',
+            )}
+            accessibilityRole="button"
+            className="h-11 w-16 items-center justify-center"
+            onAccessibilityEscape={onBack}
+            onPress={onBack}
+          >
+            <View className="h-1 w-9 rounded-full bg-white/40" />
+          </Pressable>
         </View>
-        <View className="flex-1 items-center justify-end gap-6">{content}</View>
+        <View className="flex-1 px-6 pt-4 pb-10">
+          <View className="gap-1">
+            {chapter ? (
+              <Text
+                accessibilityRole="header"
+                className="text-3xl font-semibold tracking-tight text-white"
+                numberOfLines={4}
+              >
+                {chapter.name}
+              </Text>
+            ) : null}
+            {book ? (
+              <Text className="text-base text-white/60" numberOfLines={2}>
+                {book.title}
+              </Text>
+            ) : null}
+          </View>
+          <View className="flex-1 items-center justify-end gap-6">{content}</View>
+        </View>
       </View>
-    </View>
+    </GestureHandlerRootView>
   );
 }

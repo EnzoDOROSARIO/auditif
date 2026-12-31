@@ -8,9 +8,13 @@ function formatPart(totalSeconds: number, withHours: boolean): string {
     : `${String(minutes)}:${secondsPart}`;
 }
 
-export function formatPlaybackTime(position: number, duration: number): string {
-  const totalPosition = Math.floor(position);
-  const totalDuration = Math.floor(duration);
+export function formatPlaybackTime(position: number, duration: number) {
+  const totalDuration = Math.max(0, Math.floor(duration));
+  const elapsedSeconds = Math.min(totalDuration, Math.max(0, Math.floor(position)));
+  const remainingSeconds = totalDuration - elapsedSeconds;
   const withHours = totalDuration >= 3600;
-  return `${formatPart(totalPosition, withHours)} / ${formatPart(totalDuration, withHours)}`;
+  return {
+    elapsed: formatPart(elapsedSeconds, withHours),
+    remaining: `-${formatPart(remainingSeconds, withHours)}`,
+  };
 }

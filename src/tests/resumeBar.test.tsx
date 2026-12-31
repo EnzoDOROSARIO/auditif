@@ -706,5 +706,6 @@ test('a playback failure shows the bar error and cross, and Try again keeps the 
     title: harbor.title,
     uri: chapterUri(harbor, 0),
   });
-  expect(screen.getByText('1:15 / 3:20')).toBeTruthy();
+  expect(screen.getByText('1:15')).toBeTruthy();
+  expect(screen.getByText('-2:05')).toBeTruthy();
 });

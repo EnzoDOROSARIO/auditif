@@ -5,6 +5,7 @@ import { Stack } from 'expo-router';
 import { createLocaleContext } from 'fbtee';
 import type { ReactNode } from 'react';
 import { Platform, StatusBar } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import type { SnapshotFrom } from 'xstate';
 import { audio } from '../platform/audioPlayer.ts';
 import { rememberPlayback, restorePlayback } from '../platform/playbackMemory.ts';
@@ -13,6 +14,8 @@ import { PlayerContext } from '../player/PlayerContext.ts';
 import type { PlayerMachine } from '../player/playerMachine.ts';
 import { playerMachine } from '../player/playerMachine.ts';
 import catalogs from '../translations/catalogs.json' with { type: 'json' };
+
+export const unstable_settings = { anchor: 'index' };
 
 const machine = playerMachine.provide({ actors: { audio, restorePlayback } });
 
@@ -41,13 +44,24 @@ const LocaleContext = createLocaleContext({
 
 export default function RootLayout() {
   return (
-    <>
+    <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar barStyle="dark-content" />
       <LocaleContext>
         <PlayerRoot>
-          <Stack screenOptions={{ headerShown: false }} />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen
+              name="player"
+              options={{
+                contentStyle: { backgroundColor: '#1f1f1f' },
+                presentation: 'formSheet',
+                sheetAllowedDetents: [1],
+                sheetCornerRadius: 24,
+                sheetShouldOverflowTopInset: false,
+              }}
+            />
+          </Stack>
         </PlayerRoot>
       </LocaleContext>
-    </>
+    </GestureHandlerRootView>
   );
 }

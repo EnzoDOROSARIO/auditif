@@ -1,4 +1,4 @@
-import { act, fireEvent } from '@testing-library/react';
+import { act } from '@testing-library/react';
 import { expect, test, vi } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { AsyncActorLogic } from 'xstate';
@@ -430,14 +430,157 @@ test('back button calls onBack', async () => {
 
 type RenderedPlayer = ReturnType<typeof renderPlayer>;
 
-const timePattern = /\d+:\d+ \/ \d+:\d+/;
+const timePattern = /^-?\d+:\d{2}(?::\d{2})?$/;
+const SEEK_BAR_WIDTH = 200;
+const SEEK_BAR_Y = 22;
 
-function getSlider(screen: RenderedPlayer): HTMLInputElement {
-  return screen.getByRoleAndName('slider', 'Playback position') as HTMLInputElement;
+type SeekBarHandle = {
+  readonly disabled: boolean;
+  readonly element: HTMLElement;
+  readonly max: string | null;
+  readonly value: string | null;
+};
+
+function applySeekBarLayout(element: HTMLElement) {
+  const layoutHandler = (
+    element as HTMLElement & {
+      readonly __reactLayoutHandler?: (event: {
+        readonly nativeEvent: {
+          readonly layout: {
+            readonly height: number;
+            readonly width: number;
+            readonly x: number;
+            readonly y: number;
+          };
+        };
+      }) => void;
+    }
+  ).__reactLayoutHandler;
+  layoutHandler?.({
+    nativeEvent: { layout: { height: 44, width: SEEK_BAR_WIDTH, x: 0, y: 0 } },
+  });
+  element.getBoundingClientRect = () => new DOMRect(0, 0, SEEK_BAR_WIDTH, 44);
 }
 
-function changeSlider(screen: RenderedPlayer, value: string): void {
-  fireEvent.change(getSlider(screen), { target: { value } });
+function getSlider(screen: RenderedPlayer): SeekBarHandle {
+  const element = screen.getByRoleAndName('slider', 'Playback position') as HTMLElement;
+  applySeekBarLayout(element);
+  return {
+    get disabled() {
+      return element.getAttribute('aria-disabled') === 'true';
+    },
+    element,
+    get max() {
+      return element.getAttribute('aria-valuemax');
+    },
+    get value() {
+      return element.getAttribute('aria-valuenow');
+    },
+  };
+}
+
+function dispatchPointer(element: HTMLElement, type: string, x: number, y: number) {
+  element.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      button: 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+      pointerId: 1,
+      pointerType: 'mouse',
+    }),
+  );
+}
+
+async function settleGestures() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+async function tapAt(element: HTMLElement, x: number) {
+  await act(async () => {
+    dispatchPointer(element, 'pointerdown', x, SEEK_BAR_Y);
+    dispatchPointer(element, 'pointerup', x, SEEK_BAR_Y);
+    await Promise.resolve();
+  });
+  await settleGestures();
+}
+
+async function dragAt(element: HTMLElement, fromX: number, toX: number, endY = SEEK_BAR_Y) {
+  const direction = toX >= fromX ? 1 : -1;
+  await act(async () => {
+    dispatchPointer(element, 'pointerdown', fromX, SEEK_BAR_Y);
+    dispatchPointer(element, 'pointermove', fromX + direction * 12, SEEK_BAR_Y);
+    dispatchPointer(element, 'pointermove', toX, endY);
+    dispatchPointer(element, 'pointerup', toX, endY);
+    await Promise.resolve();
+  });
+  await settleGestures();
+}
+
+async function changeSlider(screen: RenderedPlayer, value: string) {
+  const slider = getSlider(screen);
+  const max = Number(slider.max);
+  if (!Number.isFinite(max) || max <= 0) {
+    return;
+  }
+  const fraction = Math.min(1, Math.max(0, Number(value) / max));
+  await tapAt(slider.element, fraction * SEEK_BAR_WIDTH);
+}
+
+type AccessibilityActionHandler = (event: {
+  readonly nativeEvent: { readonly actionName: string };
+}) => void;
+
+type FiberNode = {
+  readonly alternate?: FiberNode | null;
+  readonly memoizedProps?: {
+    readonly accessibilityValue?: { readonly now?: number };
+    readonly onAccessibilityAction?: AccessibilityActionHandler;
+  };
+  readonly return?: FiberNode | null;
+};
+
+function accessibilityAction(element: HTMLElement, actionName: string) {
+  const fiberKey = Object.keys(element).find((name) => name.startsWith('__reactFiber$'));
+  if (fiberKey === undefined) {
+    throw new Error('Missing React fiber');
+  }
+  const stale = (element as HTMLElement & Partial<Record<string, FiberNode>>)[fiberKey];
+  const now = element.getAttribute('aria-valuenow');
+  let handler: AccessibilityActionHandler | undefined;
+  for (const start of [stale, stale?.alternate]) {
+    let fiber = start;
+    while (fiber != null) {
+      const props = fiber.memoizedProps;
+      if (
+        props?.onAccessibilityAction !== undefined &&
+        String(props.accessibilityValue?.now) === now
+      ) {
+        handler = props.onAccessibilityAction;
+        break;
+      }
+      fiber = fiber.return;
+    }
+    if (handler !== undefined) {
+      break;
+    }
+  }
+  if (handler === undefined) {
+    throw new Error('Missing onAccessibilityAction');
+  }
+  act(() => {
+    handler({ nativeEvent: { actionName } });
+  });
+}
+
+function expectTimes(screen: RenderedPlayer, elapsed: string, remaining: string) {
+  expect(screen.getByText(elapsed)).toBeTruthy();
+  expect(screen.getByText(remaining)).toBeTruthy();
 }
 
 function seekCommands(screen: RenderedPlayer) {
@@ -458,11 +601,11 @@ test('shows the disabled bar without time until progress and then moves with pla
   expect(slider.disabled).toBe(false);
   expect(slider.value).toBe('934');
   expect(slider.max).toBe('2070');
-  expect(screen.getByText('15:34 / 34:30')).toBeTruthy();
+  expectTimes(screen, '15:34', '-18:56');
 
   sendAudio(screen.audio, { duration: 2070, position: 1000, type: 'audio.progress' });
   expect(slider.value).toBe('1000');
-  expect(screen.getByText('16:40 / 34:30')).toBeTruthy();
+  expectTimes(screen, '16:40', '-17:50');
 });
 
 test('several changes update time at once, ignore progress, and seek once after 250 ms to the last value', async () => {
@@ -472,25 +615,25 @@ test('several changes update time at once, ignore progress, and seek once after 
   sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
   try {
-    changeSlider(screen, '30');
+    await changeSlider(screen, '30');
     expect(getSlider(screen).value).toBe('30');
-    expect(screen.getByText('0:30 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:30', '-1:10');
     expect(seekCommands(screen)).toEqual([]);
 
-    changeSlider(screen, '40.5');
+    await changeSlider(screen, '40.5');
     expect(getSlider(screen).value).toBe('40.5');
-    expect(screen.getByText('0:40 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:40', '-1:00');
 
     sendAudio(screen.audio, { duration: 100, position: 25, type: 'audio.progress' });
     expect(getSlider(screen).value).toBe('40.5');
-    expect(screen.getByText('0:40 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:40', '-1:00');
 
     act(() => {
       vi.advanceTimersByTime(200);
     });
-    changeSlider(screen, '50');
+    await changeSlider(screen, '50');
     expect(getSlider(screen).value).toBe('50');
-    expect(screen.getByText('0:50 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:50', '-0:50');
 
     act(() => {
       vi.advanceTimersByTime(249);
@@ -505,12 +648,12 @@ test('several changes update time at once, ignore progress, and seek once after 
 
     sendAudio(screen.audio, { duration: 100, position: 60, type: 'audio.progress' });
     expect(getSlider(screen).value).toBe('50');
-    expect(screen.getByText('0:50 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:50', '-0:50');
 
     sendAudio(screen.audio, { position: 50, type: 'audio.seeked' });
     sendAudio(screen.audio, { duration: 100, position: 61, type: 'audio.progress' });
     expect(getSlider(screen).value).toBe('61');
-    expect(screen.getByText('1:01 / 1:40')).toBeTruthy();
+    expectTimes(screen, '1:01', '-0:39');
   } finally {
     vi.useRealTimers();
   }
@@ -525,9 +668,9 @@ test('seeking while paused keeps it paused with no play or pause command', async
   const commandsBefore = screen.audio.commands.length;
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
   try {
-    changeSlider(screen, '25');
+    await changeSlider(screen, '25');
     expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
-    expect(screen.getByText('0:25 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:25', '-1:15');
     expect(screen.audio.commands).toHaveLength(commandsBefore);
 
     act(() => {
@@ -564,7 +707,7 @@ test('playback progress moving the value sends no seek', async () => {
     });
     expect(seekCommands(screen)).toEqual([]);
     expect(getSlider(screen).value).toBe('20');
-    expect(screen.getByText('0:20 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:20', '-1:20');
   } finally {
     vi.useRealTimers();
   }
@@ -577,8 +720,8 @@ test('a value at the very end seeks to the end and the next chapter starts empty
   sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
   try {
-    changeSlider(screen, '100');
-    expect(screen.getByText('1:40 / 1:40')).toBeTruthy();
+    await changeSlider(screen, '100');
+    expectTimes(screen, '1:40', '-0:00');
     expect(seekCommands(screen)).toEqual([]);
 
     act(() => {
@@ -598,7 +741,7 @@ test('a value at the very end seeks to the end and the next chapter starts empty
     expect(nextSlider.disabled).toBe(false);
     expect(nextSlider.value).toBe('5');
     expect(nextSlider.max).toBe('200');
-    expect(screen.getByText('0:05 / 3:20')).toBeTruthy();
+    expectTimes(screen, '0:05', '-3:15');
   } finally {
     vi.useRealTimers();
   }
@@ -613,21 +756,21 @@ test('back and forward move the time and the bar at once, send one seek each, ig
   try {
     screen.press('button', 'Back 15 seconds');
     expect(getSlider(screen).value).toBe('25');
-    expect(screen.getByText('0:25 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:25', '-1:15');
     expect(seekCommands(screen)).toEqual([{ position: 25, type: 'audio.seek', uri: firstUri }]);
 
     sendAudio(screen.audio, { duration: 100, position: 5, type: 'audio.progress' });
     expect(getSlider(screen).value).toBe('25');
-    expect(screen.getByText('0:25 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:25', '-1:15');
 
     sendAudio(screen.audio, { position: 25, type: 'audio.seeked' });
     sendAudio(screen.audio, { duration: 100, position: 26, type: 'audio.progress' });
     expect(getSlider(screen).value).toBe('26');
-    expect(screen.getByText('0:26 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:26', '-1:14');
 
     screen.press('button', 'Forward 15 seconds');
     expect(getSlider(screen).value).toBe('41');
-    expect(screen.getByText('0:41 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:41', '-0:59');
     expect(seekCommands(screen)).toEqual([
       { position: 25, type: 'audio.seek', uri: firstUri },
       { position: 41, type: 'audio.seek', uri: firstUri },
@@ -639,7 +782,7 @@ test('back and forward move the time and the bar at once, send one seek each, ig
     sendAudio(screen.audio, { position: 41, type: 'audio.seeked' });
     sendAudio(screen.audio, { duration: 100, position: 42, type: 'audio.progress' });
     expect(getSlider(screen).value).toBe('42');
-    expect(screen.getByText('0:42 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:42', '-0:58');
   } finally {
     vi.useRealTimers();
   }
@@ -650,14 +793,14 @@ test('pressing back three times from 0:20 in chapter 2 gives 0:05, 0:00, 0:00 wi
   await screen.findByText(book.chapters[1].name);
   sendAudio(screen.audio, { type: 'audio.loaded' });
   sendAudio(screen.audio, { duration: 100, position: 20, type: 'audio.progress' });
-  expect(screen.getByText('0:20 / 1:40')).toBeTruthy();
+  expectTimes(screen, '0:20', '-1:20');
 
   screen.press('button', 'Back 15 seconds');
-  expect(screen.getByText('0:05 / 1:40')).toBeTruthy();
+  expectTimes(screen, '0:05', '-1:35');
   screen.press('button', 'Back 15 seconds');
-  expect(screen.getByText('0:00 / 1:40')).toBeTruthy();
+  expectTimes(screen, '0:00', '-1:40');
   screen.press('button', 'Back 15 seconds');
-  expect(screen.getByText('0:00 / 1:40')).toBeTruthy();
+  expectTimes(screen, '0:00', '-1:40');
 
   expect(seekCommands(screen)).toEqual([
     { position: 5, type: 'audio.seek', uri: secondUri },
@@ -674,11 +817,11 @@ test('forward five seconds before the end lands on the duration and the next cha
   await screen.findByText(book.chapters[0].name);
   sendAudio(screen.audio, { type: 'audio.loaded' });
   sendAudio(screen.audio, { duration: 100, position: 95, type: 'audio.progress' });
-  expect(screen.getByText('1:35 / 1:40')).toBeTruthy();
+  expectTimes(screen, '1:35', '-0:05');
 
   screen.press('button', 'Forward 15 seconds');
   expect(getSlider(screen).value).toBe('100');
-  expect(screen.getByText('1:40 / 1:40')).toBeTruthy();
+  expectTimes(screen, '1:40', '-0:00');
   expect(seekCommands(screen)).toEqual([{ position: 100, type: 'audio.seek', uri: firstUri }]);
 
   sendAudio(screen.audio, { type: 'audio.finished' });
@@ -693,7 +836,7 @@ test('forward five seconds before the end lands on the duration and the next cha
   expect(nextSlider.disabled).toBe(false);
   expect(nextSlider.value).toBe('5');
   expect(nextSlider.max).toBe('200');
-  expect(screen.getByText('0:05 / 3:20')).toBeTruthy();
+  expectTimes(screen, '0:05', '-3:15');
   expect(seekCommands(screen)).toEqual([{ position: 100, type: 'audio.seek', uri: firstUri }]);
 });
 
@@ -723,12 +866,12 @@ test('three fast presses back add up while nothing is confirmed, and a late audi
   await screen.findByText(book.chapters[0].name);
   sendAudio(screen.audio, { type: 'audio.loaded' });
   sendAudio(screen.audio, { duration: 300, position: 100, type: 'audio.progress' });
-  expect(screen.getByText('1:40 / 5:00')).toBeTruthy();
+  expectTimes(screen, '1:40', '-3:20');
 
   screen.press('button', 'Back 15 seconds');
   screen.press('button', 'Back 15 seconds');
   screen.press('button', 'Back 15 seconds');
-  expect(screen.getByText('0:55 / 5:00')).toBeTruthy();
+  expectTimes(screen, '0:55', '-4:05');
   expect(seekCommands(screen)).toEqual([
     { position: 85, type: 'audio.seek', uri: firstUri },
     { position: 70, type: 'audio.seek', uri: firstUri },
@@ -738,11 +881,11 @@ test('three fast presses back add up while nothing is confirmed, and a late audi
   sendAudio(screen.audio, { position: 85, type: 'audio.seeked' });
   sendAudio(screen.audio, { duration: 300, position: 85, type: 'audio.progress' });
   expect(getSlider(screen).value).toBe('55');
-  expect(screen.getByText('0:55 / 5:00')).toBeTruthy();
+  expectTimes(screen, '0:55', '-4:05');
 
   screen.press('button', 'Back 15 seconds');
   expect(getSlider(screen).value).toBe('40');
-  expect(screen.getByText('0:40 / 5:00')).toBeTruthy();
+  expectTimes(screen, '0:40', '-4:20');
   expect(seekCommands(screen)).toEqual([
     { position: 85, type: 'audio.seek', uri: firstUri },
     { position: 70, type: 'audio.seek', uri: firstUri },
@@ -758,12 +901,12 @@ test('pressing forward during the drag delay jumps to 1:05 at once and cancels t
   sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
   try {
-    changeSlider(screen, '50');
-    expect(screen.getByText('0:50 / 1:40')).toBeTruthy();
+    await changeSlider(screen, '50');
+    expectTimes(screen, '0:50', '-0:50');
     expect(seekCommands(screen)).toEqual([]);
 
     screen.press('button', 'Forward 15 seconds');
-    expect(screen.getByText('1:05 / 1:40')).toBeTruthy();
+    expectTimes(screen, '1:05', '-0:35');
     expect(seekCommands(screen)).toEqual([{ position: 65, type: 'audio.seek', uri: firstUri }]);
 
     act(() => {
@@ -785,7 +928,7 @@ test('a drag right after a press keeps 0:30 after the press audio.seeked arrives
     screen.press('button', 'Forward 15 seconds');
     expect(seekCommands(screen)).toEqual([{ position: 25, type: 'audio.seek', uri: firstUri }]);
 
-    changeSlider(screen, '30');
+    await changeSlider(screen, '30');
     expect(getSlider(screen).value).toBe('30');
     sendAudio(screen.audio, { position: 25, type: 'audio.seeked' });
     expect(getSlider(screen).value).toBe('30');
@@ -798,7 +941,7 @@ test('a drag right after a press keeps 0:30 after the press audio.seeked arrives
       { position: 30, type: 'audio.seek', uri: firstUri },
     ]);
     expect(getSlider(screen).value).toBe('30');
-    expect(screen.getByText('0:30 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:30', '-1:10');
   } finally {
     vi.useRealTimers();
   }
@@ -844,7 +987,7 @@ test('leaving the player during the wait keeps the actor and sends the pending s
   sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
   try {
-    changeSlider(screen, '50');
+    await changeSlider(screen, '50');
     act(() => {
       vi.advanceTimersByTime(100);
     });
@@ -867,7 +1010,7 @@ test('a chapter ending during the wait sends no seek and ignores later changes',
   sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
   try {
-    changeSlider(screen, '80');
+    await changeSlider(screen, '80');
     act(() => {
       vi.advanceTimersByTime(100);
     });
@@ -878,7 +1021,7 @@ test('a chapter ending during the wait sends no seek and ignores later changes',
     act(() => {
       vi.advanceTimersByTime(300);
     });
-    changeSlider(screen, '20');
+    await changeSlider(screen, '20');
     act(() => {
       vi.advanceTimersByTime(300);
     });
@@ -904,7 +1047,7 @@ test('after the last chapter the bar is disabled at the end with total over tota
   expect(slider.disabled).toBe(true);
   expect(slider.value).toBe('100');
   expect(slider.max).toBe('100');
-  expect(screen.getByText('1:40 / 1:40')).toBeTruthy();
+  expectTimes(screen, '1:40', '-0:00');
 
   screen.press('button', 'Play');
   const restarted = getSlider(screen);
@@ -980,7 +1123,7 @@ test('mounting and unmounting on a playing actor changes neither its state nor i
 test('shows the restored position and time before the audio is ready with the skip buttons disabled', async () => {
   const screen = await renderRestoredPlayer(restoredPlayback);
   await screen.findByText(book.chapters[1].name);
-  expect(screen.getByText('1:15 / 4:10')).toBeTruthy();
+  expectTimes(screen, '1:15', '-2:55');
   expect(screen.getByRoleAndName('button', 'Play')).toBeTruthy();
   const slider = getSlider(screen);
   expect(slider.disabled).toBe(true);
@@ -1015,7 +1158,7 @@ for (const [errorEvent, errorMessage] of [
     sendAudio(screen.audio, { type: 'audio.loaded' });
     sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
     expect(getSlider(screen).disabled).toBe(false);
-    expect(screen.getByText('0:10 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:10', '-1:30');
 
     sendAudio(screen.audio, { type: errorEvent });
     expect(screen.getByText(errorMessage)).toBeTruthy();
@@ -1027,7 +1170,7 @@ for (const [errorEvent, errorMessage] of [
     expect(retried.disabled).toBe(true);
     expect(retried.value).toBe('10');
     expect(retried.max).toBe('100');
-    expect(screen.getByText('0:10 / 1:40')).toBeTruthy();
+    expectTimes(screen, '0:10', '-1:30');
     const back = screen.getByRoleAndName('button', 'Back 15 seconds') as HTMLButtonElement;
     expect(back.disabled).toBe(true);
 
@@ -1035,6 +1178,223 @@ for (const [errorEvent, errorMessage] of [
     expect(retried.disabled).toBe(false);
     expect(retried.value).toBe('5');
     expect(retried.max).toBe('150');
-    expect(screen.getByText('0:05 / 2:30')).toBeTruthy();
+    expectTimes(screen, '0:05', '-2:25');
   });
 }
+
+test('a tap on the bar seeks to that place only when the finger lifts', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
+  const slider = getSlider(screen);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    await act(async () => {
+      dispatchPointer(slider.element, 'pointerdown', 100, SEEK_BAR_Y);
+      await Promise.resolve();
+    });
+    expect(getSlider(screen).value).toBe('10');
+    expectTimes(screen, '0:10', '-1:30');
+    expect(seekCommands(screen)).toEqual([]);
+
+    await act(async () => {
+      dispatchPointer(slider.element, 'pointerup', 100, SEEK_BAR_Y);
+      await Promise.resolve();
+    });
+    await settleGestures();
+    expect(getSlider(screen).value).toBe('50');
+    expectTimes(screen, '0:50', '-0:50');
+    expect(seekCommands(screen)).toEqual([]);
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(seekCommands(screen)).toEqual([{ position: 50, type: 'audio.seek', uri: firstUri }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a horizontal drag follows the finger by its place on the bar even when it drifts down', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
+  const slider = getSlider(screen);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    await act(async () => {
+      dispatchPointer(slider.element, 'pointerdown', 40, SEEK_BAR_Y);
+      dispatchPointer(slider.element, 'pointermove', 52, SEEK_BAR_Y);
+      await Promise.resolve();
+    });
+    await settleGestures();
+    expect(getSlider(screen).value).toBe('26');
+    expectTimes(screen, '0:26', '-1:14');
+
+    await act(async () => {
+      dispatchPointer(slider.element, 'pointermove', 160, SEEK_BAR_Y + 30);
+      await Promise.resolve();
+    });
+    await settleGestures();
+    expect(getSlider(screen).value).toBe('80');
+    expectTimes(screen, '1:20', '-0:20');
+
+    await act(async () => {
+      dispatchPointer(slider.element, 'pointerup', 160, SEEK_BAR_Y + 30);
+      await Promise.resolve();
+    });
+    await settleGestures();
+    expect(getSlider(screen).value).toBe('80');
+    expect(seekCommands(screen)).toEqual([]);
+
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(seekCommands(screen)).toEqual([{ position: 80, type: 'audio.seek', uri: firstUri }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a vertical swipe starting on the bar sends nothing', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 10, type: 'audio.progress' });
+  const slider = getSlider(screen);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    await act(async () => {
+      dispatchPointer(slider.element, 'pointerdown', 120, SEEK_BAR_Y);
+      dispatchPointer(slider.element, 'pointermove', 122, SEEK_BAR_Y + 12);
+      dispatchPointer(slider.element, 'pointermove', 124, SEEK_BAR_Y + 80);
+      dispatchPointer(slider.element, 'pointerup', 124, SEEK_BAR_Y + 80);
+      await Promise.resolve();
+    });
+    await settleGestures();
+    expect(getSlider(screen).value).toBe('10');
+    expectTimes(screen, '0:10', '-1:30');
+    expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(seekCommands(screen)).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a disabled bar ignores taps, drags and screen reader actions', async () => {
+  const screen = await renderRestoredPlayer(restoredPlayback);
+  await screen.findByText(book.chapters[1].name);
+  const slider = getSlider(screen);
+  expect(slider.disabled).toBe(true);
+  expect(slider.value).toBe('75');
+  expect(slider.max).toBe('250');
+  expect(slider.element.getAttribute('aria-valuetext')).toBe('1:15');
+
+  await tapAt(slider.element, 100);
+  await dragAt(slider.element, 40, 160);
+  accessibilityAction(slider.element, 'increment');
+  accessibilityAction(slider.element, 'decrement');
+
+  expect(getSlider(screen).value).toBe('75');
+  expectTimes(screen, '1:15', '-2:55');
+  expect(seekCommands(screen)).toEqual([]);
+});
+
+test('screen readers can move the playback position by 15 seconds within the chapter', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 100, position: 20, type: 'audio.progress' });
+  const slider = getSlider(screen);
+  expect(slider.element.getAttribute('aria-valuemin')).toBe('0');
+  expect(slider.element.getAttribute('aria-valuemax')).toBe('100');
+  expect(slider.element.getAttribute('aria-valuenow')).toBe('20');
+  expect(slider.element.getAttribute('aria-valuetext')).toBe('0:20');
+  expect(slider.disabled).toBe(false);
+  expect(
+    screen.getByRoleAndName('slider', 'Playback position').getAttribute('aria-valuetext'),
+  ).toBe('0:20');
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
+  try {
+    accessibilityAction(slider.element, 'decrement');
+    expect(getSlider(screen).value).toBe('5');
+    expectTimes(screen, '0:05', '-1:35');
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(seekCommands(screen)).toEqual([{ position: 5, type: 'audio.seek', uri: firstUri }]);
+
+    sendAudio(screen.audio, { position: 5, type: 'audio.seeked' });
+    sendAudio(screen.audio, { duration: 100, position: 5, type: 'audio.progress' });
+    accessibilityAction(slider.element, 'decrement');
+    expect(getSlider(screen).value).toBe('0');
+    expectTimes(screen, '0:00', '-1:40');
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(seekCommands(screen)).toEqual([
+      { position: 5, type: 'audio.seek', uri: firstUri },
+      { position: 0, type: 'audio.seek', uri: firstUri },
+    ]);
+
+    sendAudio(screen.audio, { position: 0, type: 'audio.seeked' });
+    sendAudio(screen.audio, { duration: 100, position: 95, type: 'audio.progress' });
+    accessibilityAction(slider.element, 'increment');
+    expect(getSlider(screen).value).toBe('100');
+    expectTimes(screen, '1:40', '-0:00');
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(seekCommands(screen)).toEqual([
+      { position: 5, type: 'audio.seek', uri: firstUri },
+      { position: 0, type: 'audio.seek', uri: firstUri },
+      { position: 100, type: 'audio.seek', uri: firstUri },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('shows elapsed and remaining times at 0:05 of 14:07, an hour-long chapter, and blanks them when unknown', async () => {
+  const screen = renderPlayer();
+  await screen.findByText(book.chapters[0].name);
+  expect(screen.queryByText(timePattern)).toBeNull();
+
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  sendAudio(screen.audio, { duration: 14 * 60 + 7, position: 5, type: 'audio.progress' });
+  expectTimes(screen, '0:05', '-14:02');
+
+  sendAudio(screen.audio, { duration: 3727, position: 127, type: 'audio.progress' });
+  expectTimes(screen, '0:02:07', '-1:00:00');
+
+  sendAudio(screen.audio, { type: 'audio.finished' });
+  expect(screen.getByText(book.chapters[1].name)).toBeTruthy();
+  expect(screen.queryByText(timePattern)).toBeNull();
+});
+
+test('Back closes the player and the sound goes on', async () => {
+  let backCalls = 0;
+  const screen = renderPlayer({
+    onBack: () => {
+      backCalls += 1;
+    },
+  });
+  await screen.findByText(book.chapters[0].name);
+  sendAudio(screen.audio, { type: 'audio.loaded' });
+  expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
+
+  screen.press('button', 'Back');
+
+  expect(backCalls).toBe(1);
+  expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
+  expect(screen.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
+  expect(screen.audio.activeCount()).toBe(1);
+  expect(screen.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
+});
