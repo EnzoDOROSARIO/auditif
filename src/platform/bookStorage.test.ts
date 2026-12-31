@@ -1,13 +1,8 @@
-import type {
-  DirectoryCreateOptions,
-  DirectoryInfo,
-  FileWriteOptions,
-  RelocationOptions,
-} from 'expo-file-system';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, toPromise } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import type { PickedAudioFolder } from '../library/PickedFolder.ts';
+import { fakeFileSystem as fs } from '../tests/fakeFileSystem.ts';
 import { importFolder, loadBook, loadBooks } from './bookStorage.ts';
 
 const tagReader = vi.hoisted(() => ({
@@ -17,355 +12,21 @@ const tagReader = vi.hoisted(() => ({
     >(),
 }));
 
-const fs = vi.hoisted(() => {
-  type Node = { content: string; kind: 'file' } | { kind: 'directory' };
-  type TreeState = {
-    beforeCopy:
-      | ((source: string, destination: string, call: number) => Promise<void> | void)
-      | undefined;
-    beforeOpen: ((uri: string, call: number) => void) | undefined;
-    copyCalls: Array<{ destination: string; source: string }>;
-    documentUri: string;
-    handles: Array<FakeFileHandle>;
-    nodes: Map<string, Node>;
-    openCalls: Array<{ mode: string | undefined; uri: string }>;
-    undeletable: Set<string>;
-    unreadable: Set<string>;
-  };
+const coverReader = vi.hoisted(() => ({
+  readMp3CoverPicture: vi.fn<
+    (readBytes: (offset: number, length: number) => Promise<Uint8Array>) => Promise<{
+      readonly bytes: Uint8Array;
+      readonly format: 'jpeg' | 'png';
+    } | null>
+  >(),
+}));
 
-  const trailingSlashes = /\/+$/;
-  const state: TreeState = {
-    beforeCopy: undefined,
-    beforeOpen: undefined,
-    copyCalls: [],
-    documentUri: 'file:///documents',
-    handles: [],
-    nodes: new Map(),
-    openCalls: [],
-    undeletable: new Set(),
-    unreadable: new Set(),
-  };
-
-  function normalize(uri: string): string {
-    return uri.replace(trailingSlashes, '');
-  }
-
-  function joinUris(parts: ReadonlyArray<string | FakeFile | FakeDirectory>): string {
-    const [first, ...rest] = parts;
-    if (first === undefined) {
-      return '';
-    }
-    let result = normalize(typeof first === 'string' ? first : first.uri);
-    for (const part of rest) {
-      const value = typeof part === 'string' ? part : part.uri;
-      const segment = value.replaceAll(/^\/+|\/+$/g, '');
-      if (segment) {
-        result += `/${segment}`;
-      }
-    }
-    return result;
-  }
-
-  function basename(uri: string): string {
-    const decoded = decodeURIComponent(normalize(uri));
-    const slash = decoded.lastIndexOf('/');
-    return slash === -1 ? decoded : decoded.slice(slash + 1);
-  }
-
-  function isDirectory(uri: string): boolean {
-    return state.nodes.get(normalize(uri))?.kind === 'directory';
-  }
-
-  function isFile(uri: string): boolean {
-    return state.nodes.get(normalize(uri))?.kind === 'file';
-  }
-
-  function ensureParentDirs(uri: string): void {
-    const key = normalize(uri);
-    const slash = key.lastIndexOf('/');
-    const schemeSeparator = key.indexOf('://');
-    const rootSlash = schemeSeparator === -1 ? 0 : schemeSeparator + 3;
-    if (slash <= rootSlash) {
-      return;
-    }
-    const parent = key.slice(0, slash);
-    if (!isDirectory(parent)) {
-      ensureParentDirs(parent);
-      state.nodes.set(parent, { kind: 'directory' });
-    }
-  }
-
-  class FakeFileHandle {
-    offset: number | null = 0;
-    closed = false;
-    readonly uri: string;
-    private readonly bytes: Uint8Array;
-
-    constructor(uri: string, content: string) {
-      this.uri = uri;
-      this.bytes = new TextEncoder().encode(content);
-    }
-
-    async readBytes(length: number): Promise<Uint8Array> {
-      if (this.closed) {
-        throw new Error('File handle is closed');
-      }
-      const start = this.offset ?? 0;
-      const end = Math.min(start + length, this.bytes.length);
-      const chunk = this.bytes.slice(start, end);
-      this.offset = end;
-      return chunk;
-    }
-
-    close(): void {
-      this.closed = true;
-      this.offset = null;
-    }
-  }
-
-  class FakeFile {
-    readonly uri: string;
-
-    constructor(...uris: Array<string | FakeFile | FakeDirectory>) {
-      this.uri = joinUris(uris);
-    }
-
-    get name(): string {
-      return basename(this.uri);
-    }
-
-    get exists(): boolean {
-      return isFile(this.uri);
-    }
-
-    async text(): Promise<string> {
-      const key = normalize(this.uri);
-      if (state.unreadable.has(key)) {
-        throw new Error('Unable to read file');
-      }
-      const node = state.nodes.get(key);
-      if (!node || node.kind !== 'file') {
-        throw new Error('File does not exist');
-      }
-      return node.content;
-    }
-
-    async write(content: string, _options?: FileWriteOptions): Promise<void> {
-      ensureParentDirs(this.uri);
-      state.nodes.set(normalize(this.uri), { content, kind: 'file' });
-    }
-
-    open(mode?: string): FakeFileHandle {
-      const key = normalize(this.uri);
-      const call = state.openCalls.length + 1;
-      state.openCalls.push({ mode, uri: key });
-      if (state.beforeOpen) {
-        state.beforeOpen(key, call);
-      }
-      const node = state.nodes.get(key);
-      if (!node || node.kind !== 'file') {
-        throw new Error('File does not exist');
-      }
-      const handle = new FakeFileHandle(key, node.content);
-      state.handles.push(handle);
-      return handle;
-    }
-
-    async copy(destination: FakeFile | FakeDirectory, _options?: RelocationOptions): Promise<void> {
-      const destinationUri =
-        'list' in destination ? joinUris([destination.uri, this.name]) : destination.uri;
-      const call = state.copyCalls.length + 1;
-      state.copyCalls.push({ destination: destinationUri, source: this.uri });
-
-      if (state.beforeCopy) {
-        await state.beforeCopy(this.uri, destinationUri, call);
-      }
-
-      const node = state.nodes.get(normalize(this.uri));
-      if (!node || node.kind !== 'file') {
-        throw new Error('Source file does not exist');
-      }
-      const destinationKey = normalize(destinationUri);
-      const destinationParent = destinationKey.slice(0, destinationKey.lastIndexOf('/'));
-      if (!isDirectory(destinationParent)) {
-        throw new Error('Destination folder does not exist');
-      }
-      if (isFile(destinationUri)) {
-        throw new Error('Destination already exists');
-      }
-      state.nodes.set(destinationKey, { content: node.content, kind: 'file' });
-    }
-
-    delete(): void {
-      const key = normalize(this.uri);
-      if (!isFile(key)) {
-        throw new Error('File does not exist');
-      }
-      state.nodes.delete(key);
-    }
-  }
-
-  class FakeDirectory {
-    readonly uri: string;
-
-    constructor(...uris: Array<string | FakeFile | FakeDirectory>) {
-      const joined = joinUris(uris);
-      this.uri = joined.endsWith('/') ? joined : `${joined}/`;
-    }
-
-    get name(): string {
-      return basename(this.uri);
-    }
-
-    get exists(): boolean {
-      return isDirectory(this.uri);
-    }
-
-    create(options: DirectoryCreateOptions = {}): void {
-      const key = normalize(this.uri);
-      const existing = state.nodes.get(key);
-      if (existing) {
-        if (existing.kind !== 'directory') {
-          throw new Error('A file already exists at this path');
-        }
-        if (!options.idempotent) {
-          throw new Error('Directory already exists');
-        }
-        return;
-      }
-
-      if (options.intermediates) {
-        ensureParentDirs(key);
-      } else {
-        const parent = key.slice(0, key.lastIndexOf('/'));
-        if (!isDirectory(parent)) {
-          throw new Error('Parent directory does not exist');
-        }
-      }
-      state.nodes.set(key, { kind: 'directory' });
-    }
-
-    delete(): void {
-      const key = normalize(this.uri);
-      if (state.undeletable.has(key)) {
-        throw new Error('Unable to delete directory');
-      }
-      if (!isDirectory(key)) {
-        throw new Error('Directory does not exist');
-      }
-      for (const nodeUri of state.nodes.keys()) {
-        if (nodeUri === key || nodeUri.startsWith(`${key}/`)) {
-          state.nodes.delete(nodeUri);
-        }
-      }
-    }
-
-    list(): Array<FakeFile | FakeDirectory> {
-      const key = normalize(this.uri);
-      const prefix = `${key}/`;
-      const entries: Array<FakeFile | FakeDirectory> = [];
-      for (const [uri, node] of state.nodes) {
-        if (!uri.startsWith(prefix)) {
-          continue;
-        }
-        const rest = uri.slice(prefix.length);
-        if (rest.includes('/')) {
-          continue;
-        }
-        entries.push(node.kind === 'directory' ? new FakeDirectory(uri) : new FakeFile(uri));
-      }
-      return entries;
-    }
-
-    info(): DirectoryInfo {
-      return { exists: this.exists, uri: this.uri };
-    }
-  }
-
-  const Paths = {
-    get document(): FakeDirectory {
-      return new FakeDirectory(state.documentUri);
-    },
-  };
-
-  const reset = () => {
-    state.beforeCopy = undefined;
-    state.beforeOpen = undefined;
-    state.copyCalls = [];
-    state.documentUri = 'file:///documents';
-    state.handles = [];
-    state.nodes = new Map([[state.documentUri, { kind: 'directory' }]]);
-    state.openCalls = [];
-    state.undeletable = new Set();
-    state.unreadable = new Set();
-  };
-
-  const addFile = (uri: string, content = '') => {
-    ensureParentDirs(uri);
-    state.nodes.set(normalize(uri), { content, kind: 'file' });
-  };
-
-  const addDirectory = (uri: string) => {
-    ensureParentDirs(uri);
-    state.nodes.set(normalize(uri), { kind: 'directory' });
-  };
-
-  const readFile = (uri: string): string => {
-    const node = state.nodes.get(normalize(uri));
-    if (!node || node.kind !== 'file') {
-      throw new Error('File does not exist');
-    }
-    return node.content;
-  };
-
-  const directoriesInside = (uri: string): Array<string> => {
-    const prefix = `${normalize(uri)}/`;
-    const directories: Array<string> = [];
-    for (const [candidate, node] of state.nodes) {
-      if (
-        node.kind === 'directory' &&
-        candidate.startsWith(prefix) &&
-        !candidate.slice(prefix.length).includes('/')
-      ) {
-        directories.push(candidate);
-      }
-    }
-    return directories;
-  };
-
-  const moveDocument = (nextUri: string) => {
-    const from = normalize(state.documentUri);
-    const to = normalize(nextUri);
-    const moved = new Map<string, Node>();
-    for (const [uri, node] of state.nodes) {
-      if (uri === from || uri.startsWith(`${from}/`)) {
-        moved.set(`${to}${uri.slice(from.length)}`, node);
-      } else {
-        moved.set(uri, node);
-      }
-    }
-    state.nodes = moved;
-    state.documentUri = to;
-  };
-
-  return {
-    addDirectory,
-    addFile,
-    directoriesInside,
-    FakeDirectory,
-    FakeFile,
-    hasDirectory: isDirectory,
-    hasFile: isFile,
-    module: { Directory: FakeDirectory, File: FakeFile, FileMode: { ReadOnly: 'r' }, Paths },
-    moveDocument,
-    readFile,
-    reset,
-    state,
-  };
+vi.mock('expo-file-system', async () => {
+  const { fakeFileSystem } = await import('../tests/fakeFileSystem.ts');
+  return fakeFileSystem.module;
 });
-
-vi.mock('expo-file-system', () => fs.module);
 vi.mock('../books/mp3AlbumTag.ts', () => tagReader);
+vi.mock('../books/mp3CoverPicture.ts', () => coverReader);
 
 async function importBook(folder: PickedAudioFolder): Promise<Book> {
   const actor = createActor(importFolder, { input: folder });
@@ -413,6 +74,8 @@ beforeEach(() => {
   fs.reset();
   tagReader.readMp3AlbumTag.mockReset();
   tagReader.readMp3AlbumTag.mockResolvedValue(null);
+  coverReader.readMp3CoverPicture.mockReset();
+  coverReader.readMp3CoverPicture.mockResolvedValue(null);
 });
 
 test('imports a folder then loads the same book in order', async () => {
@@ -503,8 +166,9 @@ test('uses the album tag of the first mp3 copy as the book title', async () => {
   expect(tagReader.readMp3AlbumTag).toHaveBeenCalledTimes(1);
   expect(fs.state.openCalls).toEqual([
     { mode: 'r', uri: `file:///documents/books/${imported.id}/001.mp3` },
+    { mode: 'r', uri: `file:///documents/books/${imported.id}/001.mp3` },
   ]);
-  expect(fs.state.handles).toHaveLength(1);
+  expect(fs.state.handles).toHaveLength(2);
   expect(fs.state.handles.every((handle) => handle.closed)).toBe(true);
   expect(fs.readFile(`file:///documents/books/${imported.id}/book.json`)).toBe(
     '{"chapters":[{"fileName":"001.mp3","name":"01"},{"fileName":"002.mp3","name":"02"}],"title":"The Album"}',
@@ -525,7 +189,9 @@ test('reads the album tag when the first mp3 extension is uppercase', async () =
   expect(imported.title).toBe('Upper Album');
   expect(fs.state.openCalls).toEqual([
     { mode: 'r', uri: `file:///documents/books/${imported.id}/001.MP3` },
+    { mode: 'r', uri: `file:///documents/books/${imported.id}/001.MP3` },
   ]);
+  expect(fs.state.handles).toHaveLength(2);
   expect(fs.state.handles.every((handle) => handle.closed)).toBe(true);
 });
 
@@ -556,7 +222,7 @@ test('keeps the folder title and closes the handle when the tag reader throws', 
   });
 
   expect(imported.title).toBe('Dune');
-  expect(fs.state.handles).toHaveLength(1);
+  expect(fs.state.handles).toHaveLength(2);
   expect(fs.state.handles.every((handle) => handle.closed)).toBe(true);
   expect(fs.readFile(`file:///documents/books/${imported.id}/001.mp3`)).toBe('audio');
   await expect(loadAll()).resolves.toEqual([imported]);
@@ -578,7 +244,7 @@ test('keeps the folder title and imports when opening the copy throws', async ()
   });
 
   expect(imported.title).toBe('Dune');
-  expect(fs.state.openCalls).toHaveLength(1);
+  expect(fs.state.openCalls).toHaveLength(2);
   expect(fs.state.handles.every((handle) => handle.closed)).toBe(true);
   expect(fs.readFile(`file:///documents/books/${imported.id}/book.json`)).toBe(
     '{"chapters":[{"fileName":"001.mp3","name":"01"}],"title":"Dune"}',
@@ -599,8 +265,10 @@ test('does not open a copy when the first file is not an mp3', async () => {
   });
 
   expect(imported.title).toBe('Dune');
+  expect(imported.coverUri).toBeNull();
   expect(fs.state.openCalls).toEqual([]);
   expect(tagReader.readMp3AlbumTag).not.toHaveBeenCalled();
+  expect(coverReader.readMp3CoverPicture).not.toHaveBeenCalled();
 });
 
 test('deletes the book folder when the second copy fails', async () => {
@@ -773,3 +441,185 @@ test.each(['..', '../escape', 'a/b', '', 'UPPER123', 'short'])(
     await expect(loadOne(bookId)).resolves.toBeNull();
   },
 );
+
+const jpegPicture = {
+  bytes: Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10),
+  format: 'jpeg',
+} as const;
+
+const pngPicture = {
+  bytes: Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00),
+  format: 'png',
+} as const;
+
+function storeBookWithoutCover(bookId: string, fileName = '001.mp3', title = 'Old Book'): string {
+  const directory = `file:///documents/books/${bookId}`;
+  fs.addDirectory(directory);
+  fs.addFile(
+    `${directory}/book.json`,
+    JSON.stringify({
+      chapters: [{ fileName, name: 'First Chapter' }],
+      title,
+    }),
+  );
+  fs.addFile(`${directory}/${fileName}`, 'audio');
+  return directory;
+}
+
+test('imports a book with a cover picture from its first mp3', async () => {
+  fs.addFile('file:///picked/01.mp3', 'audio');
+  coverReader.readMp3CoverPicture.mockResolvedValue(jpegPicture);
+
+  const imported = await importBook({
+    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    title: 'Dune',
+  });
+
+  const coverUri = `file:///documents/books/${imported.id}/cover.jpg`;
+  expect(imported.coverUri).toBe(coverUri);
+  expect(fs.readBytes(coverUri)).toEqual(jpegPicture.bytes);
+  expect(fs.hasFile(`file:///documents/books/${imported.id}/cover.tmp`)).toBe(false);
+  expect(fs.readFile(`file:///documents/books/${imported.id}/book.json`)).toBe(
+    '{"chapters":[{"fileName":"001.mp3","name":"01"}],"title":"Dune"}',
+  );
+  await expect(loadAll()).resolves.toEqual([imported]);
+});
+
+test('imports a book without a picture and looks again at each load', async () => {
+  fs.addFile('file:///picked/01.mp3', 'audio');
+
+  const imported = await importBook({
+    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    title: 'Dune',
+  });
+
+  expect(imported.coverUri).toBeNull();
+  expect(fs.hasFile(`file:///documents/books/${imported.id}/cover.jpg`)).toBe(false);
+  expect(coverReader.readMp3CoverPicture).toHaveBeenCalledTimes(1);
+  await expect(loadAll()).resolves.toEqual([imported]);
+  expect(coverReader.readMp3CoverPicture).toHaveBeenCalledTimes(2);
+});
+
+test('ignores a picture lying in the picked folder', async () => {
+  fs.addFile('file:///picked/01.mp3', 'audio');
+  fs.addFile('file:///picked/folder.jpg', 'not a cover');
+
+  const imported = await importBook({
+    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    title: 'Dune',
+  });
+
+  expect(imported.coverUri).toBeNull();
+  expect(fs.state.copyCalls).toHaveLength(1);
+  expect(fs.hasFile(`file:///documents/books/${imported.id}/folder.jpg`)).toBe(false);
+});
+
+test('gives an old book its cover at load and writes it once', async () => {
+  const directory = storeBookWithoutCover('oldbook1');
+  const manifest = fs.readFile(`${directory}/book.json`);
+  coverReader.readMp3CoverPicture.mockResolvedValue(pngPicture);
+
+  const loaded = await loadAll();
+
+  const coverUri = `${directory}/cover.png`;
+  expect(loaded).toEqual([
+    {
+      chapters: [{ name: 'First Chapter', uri: `${directory}/001.mp3` }],
+      coverUri,
+      id: 'oldbook1',
+      title: 'Old Book',
+    },
+  ]);
+  expect(fs.readBytes(coverUri)).toEqual(pngPicture.bytes);
+  expect(fs.readFile(`${directory}/book.json`)).toBe(manifest);
+  expect(coverReader.readMp3CoverPicture).toHaveBeenCalledTimes(1);
+  expect(fs.state.writeCalls).toHaveLength(1);
+
+  await expect(loadOne('oldbook1')).resolves.toEqual(loaded[0]);
+  expect(coverReader.readMp3CoverPicture).toHaveBeenCalledTimes(1);
+  expect(fs.state.writeCalls).toHaveLength(1);
+});
+
+test('still gives the book when writing its cover fails, then retries at the next load', async () => {
+  fs.addFile('file:///picked/01.mp3', 'audio');
+  coverReader.readMp3CoverPicture.mockResolvedValue(jpegPicture);
+  fs.state.writeFails = (uri) => uri.endsWith('/cover.tmp');
+
+  const imported = await importBook({
+    audioFiles: [{ name: '01.mp3', uri: 'file:///picked/01.mp3' }],
+    title: 'Dune',
+  });
+
+  expect(imported.coverUri).toBeNull();
+  expect(fs.hasFile(`file:///documents/books/${imported.id}/001.mp3`)).toBe(true);
+  expect(fs.hasFile(`file:///documents/books/${imported.id}/cover.jpg`)).toBe(false);
+
+  fs.state.writeFails = undefined;
+  const loaded = await loadAll();
+
+  expect(loaded).toHaveLength(1);
+  expect(loaded[0]?.coverUri).toBe(`file:///documents/books/${imported.id}/cover.jpg`);
+});
+
+test('does not let a leftover temporary cover block the next try', async () => {
+  const directory = storeBookWithoutCover('oldbook2');
+  fs.addFile(`${directory}/cover.tmp`, 'partial');
+  coverReader.readMp3CoverPicture.mockResolvedValue(jpegPicture);
+
+  const loaded = await loadAll();
+
+  expect(loaded[0]?.coverUri).toBe(`${directory}/cover.jpg`);
+  expect(fs.readBytes(`${directory}/cover.jpg`)).toEqual(jpegPicture.bytes);
+  expect(fs.hasFile(`${directory}/cover.tmp`)).toBe(false);
+});
+
+test('two loads at once write the cover only once', async () => {
+  const directory = storeBookWithoutCover('oldbook3');
+  const gate = deferred();
+  let coverReads = 0;
+  coverReader.readMp3CoverPicture.mockImplementation(async () => {
+    coverReads += 1;
+    await gate.promise;
+    return jpegPicture;
+  });
+
+  const allLoad = loadAll();
+  const oneLoad = loadOne('oldbook3');
+  await vi.waitFor(() => {
+    expect(coverReads).toBe(1);
+  });
+  gate.resolve();
+
+  const [all, one] = await Promise.all([allLoad, oneLoad]);
+  expect(all[0]?.coverUri).toBe(`${directory}/cover.jpg`);
+  expect(one?.coverUri).toBe(`${directory}/cover.jpg`);
+  expect(coverReads).toBe(1);
+  expect(fs.state.moveCalls).toHaveLength(1);
+  expect(fs.state.writeCalls.filter(({ uri }) => uri.endsWith('/cover.tmp'))).toHaveLength(1);
+});
+
+test('keeps the other books when one cover read fails', async () => {
+  storeBookWithoutCover('alpha001', '001.mp3', 'Alpha');
+  storeBookWithoutCover('beta0001', '001.mp3', 'Beta');
+  coverReader.readMp3CoverPicture
+    .mockRejectedValueOnce(new Error('Broken cover'))
+    .mockResolvedValue(jpegPicture);
+
+  const loaded = await loadAll();
+
+  expect(loaded.map(({ coverUri, id }) => ({ coverUri, id }))).toEqual([
+    { coverUri: null, id: 'alpha001' },
+    { coverUri: 'file:///documents/books/beta0001/cover.jpg', id: 'beta0001' },
+  ]);
+});
+
+test('does not read a cover when the first chapter is not an mp3', async () => {
+  storeBookWithoutCover('m4abook1', '001.m4a', 'M4A Book');
+  coverReader.readMp3CoverPicture.mockResolvedValue(jpegPicture);
+
+  const loaded = await loadAll();
+
+  expect(loaded[0]?.coverUri).toBeNull();
+  expect(coverReader.readMp3CoverPicture).not.toHaveBeenCalled();
+  expect(fs.state.openCalls).toEqual([]);
+});

@@ -3,10 +3,16 @@ import { createAsyncLogic } from 'xstate';
 import type { Book, Chapter, NonEmptyArray } from '../books/Book.ts';
 import { sortInListeningOrder, stripAudioExtension } from '../books/listeningOrder.ts';
 import { readMp3AlbumTag } from '../books/mp3AlbumTag.ts';
+import { readMp3CoverPicture } from '../books/mp3CoverPicture.ts';
+import type { ReadBytes } from '../books/mp3Id3Tag.ts';
 import type { PickedAudioFolder } from '../library/PickedFolder.ts';
 
 const manifestName = 'book.json';
 const bookIdPattern = /^[0-9a-z]{8,32}$/;
+const coverFileNames = ['cover.jpg', 'cover.png'] as const;
+const coverTempName = 'cover.tmp';
+
+const pendingCoverReads = new Map<string, Promise<string | null>>();
 
 type StoredChapter = { readonly fileName: string; readonly name: string };
 type Manifest = { readonly chapters: NonEmptyArray<StoredChapter>; readonly title: string };
@@ -84,7 +90,7 @@ function parseManifest(text: string): Manifest | null {
   return { chapters: [first, ...rest], title };
 }
 
-function buildBook(bookId: string, manifest: Manifest): Book {
+function buildBook(bookId: string, manifest: Manifest, coverUri: string | null): Book {
   const directory = getBookDirectory(bookId);
   const [first, ...rest] = manifest.chapters;
   const makeChapter = (chapter: StoredChapter): Chapter => ({
@@ -94,7 +100,7 @@ function buildBook(bookId: string, manifest: Manifest): Book {
 
   return {
     chapters: [makeChapter(first), ...rest.map((chapter) => makeChapter(chapter))],
-    coverUri: null,
+    coverUri,
     id: bookId,
     title: manifest.title,
   };
@@ -126,12 +132,15 @@ function closeHandleQuietly(handle: FileHandle | null): void {
   }
 }
 
-async function readAlbumTitle(file: File): Promise<string | null> {
+async function readMp3FromFile<T>(
+  file: File,
+  read: (readBytes: ReadBytes) => Promise<T | null>,
+): Promise<T | null> {
   let handle: FileHandle | null = null;
   try {
     handle = file.open(FileMode.ReadOnly);
     const openHandle = handle;
-    return await readMp3AlbumTag(async (offset, length) => {
+    return await read(async (offset, length) => {
       openHandle.offset = offset;
       return await openHandle.readBytes(length);
     });
@@ -140,6 +149,77 @@ async function readAlbumTitle(file: File): Promise<string | null> {
   } finally {
     closeHandleQuietly(handle);
   }
+}
+
+function existingCoverUri(directory: Directory): string | null {
+  for (const fileName of coverFileNames) {
+    try {
+      const file = new File(directory, fileName);
+      if (file.exists) {
+        return file.uri;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+async function writeCoverFile(
+  bookId: string,
+  firstChapterFileName: string,
+): Promise<string | null> {
+  if (extensionOf(firstChapterFileName).toLowerCase() !== '.mp3') {
+    return null;
+  }
+  const directory = getBookDirectory(bookId);
+  const picture = await readMp3FromFile(
+    new File(directory, firstChapterFileName),
+    readMp3CoverPicture,
+  );
+  if (picture === null) {
+    return null;
+  }
+  const finalFile = new File(directory, picture.format === 'png' ? 'cover.png' : 'cover.jpg');
+  const temporaryFile = new File(directory, coverTempName);
+  try {
+    if (temporaryFile.exists) {
+      temporaryFile.delete();
+    }
+    await temporaryFile.write(picture.bytes);
+    await temporaryFile.move(finalFile, { overwrite: true });
+    return finalFile.uri;
+  } catch {
+    try {
+      if (temporaryFile.exists) {
+        temporaryFile.delete();
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+}
+
+function coverUriForBook(bookId: string, firstChapterFileName: string): Promise<string | null> {
+  const directory = getBookDirectory(bookId);
+  const existing = existingCoverUri(directory);
+  if (existing !== null) {
+    return Promise.resolve(existing);
+  }
+  const pending = pendingCoverReads.get(bookId);
+  if (pending) {
+    return pending;
+  }
+  const promise = writeCoverFile(bookId, firstChapterFileName)
+    .catch(() => null)
+    .finally(() => {
+      if (pendingCoverReads.get(bookId) === promise) {
+        pendingCoverReads.delete(bookId);
+      }
+    });
+  pendingCoverReads.set(bookId, promise);
+  return promise;
 }
 
 export const importFolder = createAsyncLogic<Book, PickedAudioFolder>({
@@ -169,7 +249,7 @@ export const importFolder = createAsyncLogic<Book, PickedAudioFolder>({
 
       let title = input.title;
       if (extensionOf(input.audioFiles[0].name).toLowerCase() === '.mp3') {
-        const album = await readAlbumTitle(new File(directory, first.fileName));
+        const album = await readMp3FromFile(new File(directory, first.fileName), readMp3AlbumTag);
         if (album !== null) {
           title = album;
         }
@@ -180,7 +260,11 @@ export const importFolder = createAsyncLogic<Book, PickedAudioFolder>({
       if (signal.aborted) {
         throw new Error('Import cancelled');
       }
-      return buildBook(bookId, manifest);
+      const coverUri = await coverUriForBook(bookId, first.fileName);
+      if (signal.aborted) {
+        throw new Error('Import cancelled');
+      }
+      return buildBook(bookId, manifest, coverUri);
     } catch (error) {
       deleteDirectoryQuietly(directory);
       throw error;
@@ -209,7 +293,8 @@ export const loadBooks = createAsyncLogic<ReadonlyArray<Book>, void>({
 
       const manifest = await readManifest(manifestFile);
       if (manifest) {
-        books.push(buildBook(entry.name, manifest));
+        const coverUri = await coverUriForBook(entry.name, manifest.chapters[0].fileName);
+        books.push(buildBook(entry.name, manifest, coverUri));
       }
     }
 
@@ -235,7 +320,11 @@ export async function readStoredBook(bookId: string): Promise<Book | null> {
   }
 
   const manifest = await readManifest(manifestFile);
-  return manifest ? buildBook(bookId, manifest) : null;
+  if (manifest === null) {
+    return null;
+  }
+  const coverUri = await coverUriForBook(bookId, manifest.chapters[0].fileName);
+  return buildBook(bookId, manifest, coverUri);
 }
 
 export const loadBook = createAsyncLogic<Book | null, { bookId: string }>({

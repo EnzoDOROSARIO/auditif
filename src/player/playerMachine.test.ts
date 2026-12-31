@@ -1087,7 +1087,12 @@ test('chapter.opened during restoring wins over the saved playback', async () =>
   expect(opened.context.position).toBe(0);
   expect(opened.context.duration).toBeNull();
   expect(player.audio.inputs).toEqual([
-    { isLastTrack: true, startPosition: 0, title: threeChapterBook.title, uri: threeThirdUri },
+    {
+      isLastTrack: true,
+      startPosition: 0,
+      title: threeChapterBook.title,
+      uri: threeThirdUri,
+    },
   ]);
 
   finishRestore?.(restoredPlayback);
