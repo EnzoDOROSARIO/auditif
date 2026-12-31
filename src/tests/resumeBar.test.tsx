@@ -374,6 +374,7 @@ test('reopening shows the paused bar without audio.play and opens the audio at t
     expect(audioState.inputs).toHaveLength(inputsBefore + 1);
   });
   expect(audioState.inputs.at(-1)).toEqual({
+    artworkUri: null,
     isLastTrack: false,
     startPosition: 90,
     title: harbor.title,
@@ -466,6 +467,7 @@ test('a chapter of another book replaces the remembered one', async () => {
   expect(screen.queryByRole('button', { name: /^North Pier, .*Open the player$/ })).toBeNull();
   expect(screen.getByText('3 min left')).toBeTruthy();
   expect(audioState.inputs.at(-1)).toEqual({
+    artworkUri: null,
     isLastTrack: true,
     startPosition: 120,
     title: meadow.title,
@@ -490,6 +492,7 @@ test("tapping the bar's own chapter in the list starts it from 0", async () => {
     expect(audioState.inputs).toHaveLength(inputsBefore + 1);
   });
   expect(audioState.inputs.at(-1)).toEqual({
+    artworkUri: null,
     isLastTrack: false,
     startPosition: 0,
     title: harbor.title,
@@ -510,6 +513,7 @@ test('ending an earlier chapter shows the next one in the bar while ending the l
     expect(audioState.inputs).toHaveLength(2);
   });
   expect(audioState.inputs.at(-1)).toEqual({
+    artworkUri: null,
     isLastTrack: true,
     startPosition: 0,
     title: harbor.title,
@@ -551,6 +555,7 @@ test('closing the app while playing keeps the position of the last audio.progres
   expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   expect(screen.getByText('7 min left')).toBeTruthy();
   expect(audioState.inputs.at(-1)).toEqual({
+    artworkUri: null,
     isLastTrack: false,
     startPosition: 72,
     title: harbor.title,
@@ -637,6 +642,7 @@ test('a chapter tapped while another is remembered stays remembered when closed 
   expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   expect(screen.queryByText(/min left/)).toBeNull();
   expect(audioState.inputs.at(-1)).toEqual({
+    artworkUri: null,
     isLastTrack: true,
     startPosition: 0,
     title: harbor.title,
@@ -660,6 +666,7 @@ test('the next chapter started after a chapter ends is remembered when closed be
   expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   expect(screen.queryByText(/min left/)).toBeNull();
   expect(audioState.inputs.at(-1)).toEqual({
+    artworkUri: null,
     isLastTrack: true,
     startPosition: 0,
     title: harbor.title,
@@ -693,6 +700,7 @@ test('a playback failure shows the bar error and cross, and Try again keeps the 
     expect(audioState.inputs).toHaveLength(inputsBefore + 1);
   });
   expect(audioState.inputs.at(-1)).toEqual({
+    artworkUri: null,
     isLastTrack: false,
     startPosition: 75,
     title: harbor.title,

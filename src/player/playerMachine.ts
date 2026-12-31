@@ -141,6 +141,7 @@ export const playerMachine = setup({
       invoke: {
         id: 'audio',
         input: ({ context }) => ({
+          artworkUri: context.book.coverUri,
           isLastTrack: context.chapterIndex === context.book.chapters.length - 1,
           startPosition: context.position,
           title: context.book.title,

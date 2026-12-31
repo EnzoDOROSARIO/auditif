@@ -659,6 +659,21 @@ test.each(['ios', 'android'] as const)(
   },
 );
 
+test('passes a stored cover to the Android notification', async () => {
+  setPlatform('android');
+  fsMock.addFile(`${bookDirectory}/cover.jpg`, 'cover');
+  const { actor, firstPlayer } = await startFirstFile();
+
+  expect(firstPlayer.lockScreenCalls).toEqual([
+    {
+      active: true,
+      metadata: { artworkUrl: `${bookDirectory}/cover.jpg`, title: 'Dune' },
+      options: { isLiveStream: true, showSeekBackward: false, showSeekForward: false },
+    },
+  ]);
+  actor.stop();
+});
+
 test('pauses and plays the second file from the app after a chapter change on iOS', async () => {
   setPlatform('ios');
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });

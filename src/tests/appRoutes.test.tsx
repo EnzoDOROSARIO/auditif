@@ -154,6 +154,7 @@ test('tapping a chapter starts it in the player and opens the player route with 
   await vi.waitFor(() => {
     expect(audioState.inputs).toEqual([
       {
+        artworkUri: null,
         isLastTrack: true,
         startPosition: 0,
         title: book.title,
@@ -172,6 +173,7 @@ test('player route shows the chapter restored in the player context', async () =
   expect(screen.queryByText(book.chapters[2].name)).toBeNull();
   expect(audioState.inputs).toEqual([
     {
+      artworkUri: null,
       isLastTrack: false,
       startPosition: restoredPlayback.position,
       title: book.title,

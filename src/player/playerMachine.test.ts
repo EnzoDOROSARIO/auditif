@@ -264,13 +264,28 @@ test('notification resume moves from paused to playing without a command', async
 test('gives each audio actor the book title and whether it is the last file', async () => {
   const player = await openAt('playing');
   expect(player.audio.inputs).toEqual([
-    { isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
+    { artworkUri: null, isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
   ]);
 
   player.actor.send({ type: 'audio.finished' });
   expect(player.audio.inputs).toEqual([
-    { isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
-    { isLastTrack: true, startPosition: 0, title: book.title, uri: secondUri },
+    { artworkUri: null, isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
+    { artworkUri: null, isLastTrack: true, startPosition: 0, title: book.title, uri: secondUri },
+  ]);
+});
+
+test('gives the audio actor the book cover address', async () => {
+  const coveredBook: Book = { ...book, coverUri: 'file:///documents/books/book-1/cover.jpg' };
+  const player = await openBook(coveredBook);
+
+  expect(player.audio.inputs).toEqual([
+    {
+      artworkUri: coveredBook.coverUri,
+      isLastTrack: false,
+      startPosition: 0,
+      title: coveredBook.title,
+      uri: firstUri,
+    },
   ]);
 });
 
@@ -515,6 +530,7 @@ test('starts the requested chapter and restarts from the first chapter after the
     { type: 'audio.play', uri: threeThirdUri },
   ]);
   expect(player.audio.inputs.at(-1)).toEqual({
+    artworkUri: null,
     isLastTrack: true,
     startPosition: 0,
     title: threeChapterBook.title,
@@ -966,6 +982,7 @@ for (const [errorEvent, errorState] of [
     expect(retried.context.position).toBe(10);
     expect(retried.context.duration).toBe(100);
     expect(player.audio.inputs.at(-1)).toEqual({
+      artworkUri: null,
       isLastTrack: false,
       startPosition: 10,
       title: book.title,
@@ -984,7 +1001,7 @@ test('restores the saved chapter paused with its position and duration', async (
   expect(restored.context.duration).toBe(250);
   expect(restored.context.position).toBe(75);
   expect(player.audio.inputs).toEqual([
-    { isLastTrack: true, startPosition: 75, title: book.title, uri: secondUri },
+    { artworkUri: null, isLastTrack: true, startPosition: 75, title: book.title, uri: secondUri },
   ]);
   expect(player.audio.commands).toEqual([]);
 
@@ -1066,8 +1083,8 @@ test('chapter.opened on the playing chapter stops the old audio and starts a new
   ]);
   expect(player.audio.activeCount()).toBe(1);
   expect(player.audio.inputs).toEqual([
-    { isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
-    { isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
+    { artworkUri: null, isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
+    { artworkUri: null, isLastTrack: false, startPosition: 0, title: book.title, uri: firstUri },
   ]);
   expect(player.audio.commands).toEqual([{ type: 'audio.play', uri: firstUri }]);
 });
@@ -1088,6 +1105,7 @@ test('chapter.opened during restoring wins over the saved playback', async () =>
   expect(opened.context.duration).toBeNull();
   expect(player.audio.inputs).toEqual([
     {
+      artworkUri: null,
       isLastTrack: true,
       startPosition: 0,
       title: threeChapterBook.title,
@@ -1172,6 +1190,7 @@ for (const substate of ['playing', 'paused'] as const) {
     expect(next.context.position).toBe(0);
     expect(next.context.duration).toBeNull();
     expect(player.audio.inputs.at(-1)).toEqual({
+      artworkUri: null,
       isLastTrack: true,
       startPosition: 0,
       title: book.title,

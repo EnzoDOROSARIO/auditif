@@ -67,7 +67,9 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
       try {
         player.setActiveForLockScreen(
           true,
-          { title: input.title },
+          input.artworkUri === null
+            ? { title: input.title }
+            : { artworkUrl: input.artworkUri, title: input.title },
           { isLiveStream: true, showSeekBackward: false, showSeekForward: false },
         );
       } catch {

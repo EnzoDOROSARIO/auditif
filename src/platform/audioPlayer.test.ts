@@ -211,6 +211,7 @@ function setPlatform(os: 'android' | 'ios' | 'web'): void {
 
 function makeInput(uri: string, overrides: Partial<AudioInput> = {}): AudioInput {
   return {
+    artworkUri: null,
     isLastTrack: false,
     startPosition: 0,
     title: 'The Quiet Library',
@@ -522,6 +523,31 @@ test('activates the Android media service once just before the first play', asyn
   actor.stop();
 });
 
+test('passes the book cover to the Android lock screen metadata when there is a cover', async () => {
+  setPlatform('android');
+  const uri = 'file:///book/001.mp3';
+  const artworkUri = 'file:///documents/books/book1/cover.jpg';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(audioLogic, makeInput(uri, { artworkUri, title: 'Dune' }));
+  actor.start();
+  const player = lastPlayer();
+  const child = audioChild(actor);
+
+  child.send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
+  expect(player.lockScreenCalls).toEqual([
+    {
+      active: true,
+      metadata: { artworkUrl: artworkUri, title: 'Dune' },
+      options: { isLiveStream: true, showSeekBackward: false, showSeekForward: false },
+    },
+  ]);
+  actor.stop();
+});
+
 test('does not activate the Android media service without playing', async () => {
   setPlatform('android');
   const uri = 'file:///book/001.mp3';
@@ -555,6 +581,26 @@ test('never activates lock screen controls on iOS', async () => {
   expect(player.options).toEqual({ keepAudioSessionActive: true });
   expect(audioMock.state.modeCalls).toHaveLength(1);
   expect(audioMock.state.modeCalls[0]?.shouldPlayInBackground).toBe(true);
+  expect(player.lockScreenCalls).toEqual([]);
+  actor.stop();
+});
+
+test('never activates lock screen controls on iOS even with a cover', async () => {
+  setPlatform('ios');
+  const uri = 'file:///book/001.mp3';
+  fsMock.state.existing.add(uri);
+  const audioLogic = await loadAudio();
+  const actor = createHarness(
+    audioLogic,
+    makeInput(uri, { artworkUri: 'file:///book/cover.jpg', title: 'Dune' }),
+  );
+  actor.start();
+  const player = lastPlayer();
+
+  audioChild(actor).send({ type: 'audio.play' });
+  await vi.waitFor(() => {
+    expect(player.playCalls).toBe(1);
+  });
   expect(player.lockScreenCalls).toEqual([]);
   actor.stop();
 });
