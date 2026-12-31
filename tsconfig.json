@@ -3,11 +3,23 @@
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "checkJs": true,
+    "exactOptionalPropertyTypes": true,
     "incremental": true,
     "isolatedModules": true,
+    "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
     "strict": true
   },
-  "include": [".expo/types/**/*.ts", "**/*.ts", "**/*.tsx", "app-env.d.ts", "expo-env.d.ts"]
+  "include": [
+    ".expo/types/**/*.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    "**/*.cjs",
+    "**/*.mjs",
+    "app-env.d.ts",
+    "expo-env.d.ts"
+  ]
 }
