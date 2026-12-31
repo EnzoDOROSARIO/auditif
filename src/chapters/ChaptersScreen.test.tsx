@@ -4,38 +4,37 @@ import { Text } from 'react-native';
 import { expect, test } from 'vite-plus/test';
 import { createAsyncLogic } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import { at } from '../tests/at.ts';
 import { renderScreen } from '../tests/renderScreen.tsx';
+import { testBook } from '../tests/testBook.ts';
 import { chaptersMachine } from './chaptersMachine.ts';
 import { ChaptersScreen } from './ChaptersScreen.tsx';
 
-const book: Book = {
+const book: Book = testBook({
   chapters: [
     { name: 'The Opening', uri: 'file:///books/quiet/001.mp3' },
     { name: 'The Storm', uri: 'file:///books/quiet/002.mp3' },
     { name: 'The Harbor', uri: 'file:///books/quiet/003.mp3' },
   ],
-  coverUri: null,
-  id: 'quiet-library',
+  id: 'quietlibrary',
   title: 'The Quiet Library',
-};
+});
 
-const duplicateNamesBook: Book = {
+const duplicateNamesBook: Book = testBook({
   chapters: [
     { name: 'Interlude', uri: 'file:///books/echoes/001.mp3' },
     { name: 'The Long Night', uri: 'file:///books/echoes/002.mp3' },
     { name: 'Interlude', uri: 'file:///books/echoes/003.mp3' },
   ],
-  coverUri: null,
-  id: 'echoes',
+  id: 'bookofechoes',
   title: 'Book of Echoes',
-};
+});
 
-const singleChapterBook: Book = {
+const singleChapterBook: Book = testBook({
   chapters: [{ name: 'Only Chapter', uri: 'file:///books/single/001.mp3' }],
-  coverUri: null,
-  id: 'single',
+  id: 'onefilebook',
   title: 'One File Book',
-};
+});
 
 function deferred<T>() {
   let resolve: ((value: T) => void) | undefined;
@@ -99,7 +98,7 @@ test('shows the book title and the chapters in their exact order and names', asy
 });
 
 test('shows the book cover and the title', async () => {
-  const coverUri = 'file:///covers/quiet-library.jpg';
+  const coverUri = 'file:///covers/quietlibrary.jpg';
   const screen = renderChapters({ loadBook: async () => ({ ...book, coverUri }) });
 
   expect(await screen.findByText(book.title)).toBeTruthy();
@@ -130,8 +129,8 @@ test('shows both chapters with the same name and each opens its own position', a
   expect(repeatedRows).toHaveLength(2);
   expect(screen.getByText('The Long Night')).toBeTruthy();
 
-  fireEvent.click(repeatedRows[0]);
-  fireEvent.click(repeatedRows[1]);
+  fireEvent.click(at(repeatedRows, 0, 'repeated chapter row'));
+  fireEvent.click(at(repeatedRows, 1, 'repeated chapter row'));
 
   expect(screen.openedChapters).toEqual([
     { book: duplicateNamesBook, chapterIndex: 0 },
@@ -244,12 +243,12 @@ test('back button calls onBack', async () => {
 
 test('loads the requested book id', async () => {
   const screen = renderChapters({
-    bookId: 'requested-book-id',
+    bookId: 'requestedbookid',
     loadBook: async () => book,
   });
 
   await screen.findByText(book.title);
-  expect(screen.calls).toEqual(['requested-book-id']);
+  expect(screen.calls).toEqual(['requestedbookid']);
 });
 
 test('shows the resume bar over the chapter list', async () => {

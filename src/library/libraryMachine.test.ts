@@ -1,15 +1,17 @@
 import { expect, test } from 'vite-plus/test';
 import { createActor, createAsyncLogic, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import { at } from '../tests/at.ts';
+import { testBook } from '../tests/testBook.ts';
 import { libraryMachine } from './libraryMachine.ts';
 import type { FolderPickResult, PickedAudioFolder } from './PickedFolder.ts';
 
-const makeBook = (id: string, title: string): Book => ({
-  chapters: [{ name: id, uri: `file:///${id}.mp3` }],
-  coverUri: null,
-  id,
-  title,
-});
+const makeBook = (id: string, title: string): Book =>
+  testBook({
+    chapters: [{ name: id, uri: `file:///${id}.mp3` }],
+    id,
+    title,
+  });
 
 const makeFolder = (title: string): PickedAudioFolder => ({
   audioFiles: [{ name: 'chapter-1.mp3', uri: 'file:///chapter-1.mp3' }],
@@ -62,7 +64,7 @@ function startLibrary(actors: Partial<TestActors> = {}) {
 }
 
 test('starts in loadingBooks and shows the stored books in the order loaded', async () => {
-  const books = [makeBook('second', 'Zebra'), makeBook('first', 'Alpha')];
+  const books = [makeBook('secondbook', 'Zebra'), makeBook('firstbook', 'Alpha')];
   const load = deferred<ReadonlyArray<Book>>();
   let loadCalls = 0;
   const actor = startLibrary({
@@ -84,7 +86,7 @@ test('starts in loadingBooks and shows the stored books in the order loaded', as
 });
 
 test('offers retry after loading books fails', async () => {
-  const books = [makeBook('first', 'Alpha')];
+  const books = [makeBook('firstbook', 'Alpha')];
   const firstLoad = deferred<ReadonlyArray<Book>>();
   const secondLoad = deferred<ReadonlyArray<Book>>();
   let loadCalls = 0;
@@ -113,7 +115,7 @@ test('offers retry after loading books fails', async () => {
 });
 
 test('leaves every browsing outcome for pickingFolder and keeps existing books', async () => {
-  const books = [makeBook('kept', 'Kept book')];
+  const books = [makeBook('keptbook1', 'Kept book')];
   const folder = makeFolder('New folder');
   const picks: Array<ReturnType<typeof deferred<FolderPickResult>>> = [];
   const importAttempt = deferred<Book>();
@@ -137,19 +139,19 @@ test('leaves every browsing outcome for pickingFolder and keeps existing books',
   expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
   expect(actor.getSnapshot().context.books).toEqual(books);
 
-  picks[0].resolve({ kind: 'cancelled' });
+  at(picks, 0, 'folder pick').resolve({ kind: 'cancelled' });
   await waitFor(actor, (state) => state.matches('browsing.cancelled'), { timeout: 1000 });
   expect(actor.getSnapshot().context.books).toEqual(books);
 
   actor.send({ type: 'import' });
   expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
-  picks[1].resolve({ kind: 'noAudio' });
+  at(picks, 1, 'folder pick').resolve({ kind: 'noAudio' });
   await waitFor(actor, (state) => state.matches('browsing.noAudio'), { timeout: 1000 });
   expect(actor.getSnapshot().context.books).toEqual(books);
 
   actor.send({ type: 'import' });
   expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
-  picks[2].resolve({ folder, kind: 'audioFolder' });
+  at(picks, 2, 'folder pick').resolve({ folder, kind: 'audioFolder' });
   const importing = await waitFor(actor, (state) => state.matches('importing'), {
     timeout: 1000,
   });
@@ -170,7 +172,7 @@ test('leaves every browsing outcome for pickingFolder and keeps existing books',
 });
 
 test('shows importFailed when picking a folder fails', async () => {
-  const books = [makeBook('kept', 'Kept book')];
+  const books = [makeBook('keptbook1', 'Kept book')];
   const pick = deferred<FolderPickResult>();
   const actor = startLibrary({
     loadBooks: async () => books,
@@ -188,8 +190,8 @@ test('shows importFailed when picking a folder fails', async () => {
 });
 
 test('imports a folder, adds the new book in listening order, and clears the picked folder', async () => {
-  const books = [makeBook('two', 'Tome 2'), makeBook('one', 'Tome 1')];
-  const newBook = makeBook('ten', 'Tome 10');
+  const books = [makeBook('booktwo02', 'Tome 2'), makeBook('bookone01', 'Tome 1')];
+  const newBook = makeBook('tome10book', 'Tome 10');
   const folder = makeFolder('Imported folder');
   const importResult = deferred<Book>();
   let importedFolder: PickedAudioFolder | null = null;
@@ -217,7 +219,7 @@ test('imports a folder, adds the new book in listening order, and clears the pic
 });
 
 test('ignores import while picking a folder or importing one', async () => {
-  const book = makeBook('book', 'Book');
+  const book = makeBook('samplebook', 'Book');
   const folder = makeFolder('Folder');
   const pick = deferred<FolderPickResult>();
   const importResult = deferred<Book>();

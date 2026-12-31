@@ -2,7 +2,16 @@ import { cleanup } from '@testing-library/react';
 import { setupFbtee } from 'fbtee';
 import { afterEach, vi } from 'vite-plus/test';
 
-(globalThis as { __DEV__?: boolean }).__DEV__ = false;
+vi.stubGlobal('__DEV__', false);
+
+type StyleProperty = Extract<keyof CSSStyleDeclaration, string>;
+
+function isStyleProperty(
+  target: CSSStyleDeclaration,
+  property: string | symbol,
+): property is StyleProperty {
+  return typeof property === 'string' && property in target;
+}
 
 const originalGetComputedStyle = window.getComputedStyle.bind(window);
 window.getComputedStyle = (element, pseudoElement) => {
@@ -12,7 +21,10 @@ window.getComputedStyle = (element, pseudoElement) => {
       if (property === 'transform' || property === 'scale') {
         return target[property] === '' ? 'none' : target[property];
       }
-      const value = target[property as keyof typeof target];
+      if (!isStyleProperty(target, property)) {
+        return undefined;
+      }
+      const value = target[property];
       return typeof value === 'function' ? value.bind(target) : value;
     },
   });

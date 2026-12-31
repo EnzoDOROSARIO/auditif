@@ -1,3 +1,4 @@
+import type { ImperativeRouter } from 'expo-router';
 import type { ReactElement } from 'react';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, createAsyncLogic } from 'xstate';
@@ -12,28 +13,36 @@ import { PlayerContext } from '../player/PlayerContext.ts';
 import { playerMachine } from '../player/playerMachine.ts';
 import type { RestoredPlayback } from '../player/savedPlayback.ts';
 import { renderScreen } from './renderScreen.tsx';
+import { singularId } from './singularId.ts';
+import { chapterOf, testBook } from './testBook.ts';
 
 const routerMock = vi.hoisted(() => ({
-  back: vi.fn(),
-  canGoBack: vi.fn(),
-  dismissTo: vi.fn(),
-  push: vi.fn(),
-  replace: vi.fn(),
+  back: vi.fn<ImperativeRouter['back']>(),
+  canGoBack: vi.fn<ImperativeRouter['canGoBack']>(),
+  dismissTo: vi.fn<ImperativeRouter['dismissTo']>(),
+  push: vi.fn<ImperativeRouter['push']>(),
+  replace: vi.fn<ImperativeRouter['replace']>(),
 }));
 
-const searchParams = vi.hoisted(() => ({
-  current: {} as Record<string, string>,
-}));
+const searchParams = vi.hoisted(() => {
+  const current: Record<string, string> = {};
+  return { current };
+});
 
-const storageState = vi.hoisted(() => ({
-  books: [] as Array<Book>,
-  calls: [] as Array<string>,
-  loadBook: async (_bookId: string): Promise<Book | null> => null,
-}));
+const storageState = vi.hoisted(() => {
+  const books: Array<Book> = [];
+  const calls: Array<string> = [];
+  return {
+    books,
+    calls,
+    loadBook: async (_bookId: string): Promise<Book | null> => null,
+  };
+});
 
-const audioState = vi.hoisted(() => ({
-  inputs: [] as Array<AudioInput>,
-}));
+const audioState = vi.hoisted(() => {
+  const inputs: Array<AudioInput> = [];
+  return { inputs };
+});
 
 vi.mock('expo-router', async () => {
   const { useEffect } = await import('react');
@@ -87,16 +96,15 @@ vi.mock('../platform/audioPlayer.ts', async () => {
   };
 });
 
-const book: Book = {
+const book: Book = testBook({
   chapters: [
     { name: 'Morning', uri: 'file:///books/evenings/001.mp3' },
     { name: 'Afternoon', uri: 'file:///books/evenings/002.mp3' },
     { name: 'Evening', uri: 'file:///books/evenings/003.mp3' },
   ],
-  coverUri: null,
   id: 'evenings',
   title: 'Three Evenings',
-};
+});
 
 const restoredPlayback: RestoredPlayback = {
   book,
@@ -112,6 +120,18 @@ function renderScreenWithPlayer(element: ReactElement, restored: RestoredPlaybac
   const machine = playerMachine.provide({ actors: { audio, restorePlayback } });
   const actor = createActor(machine);
   return renderScreen(<PlayerContext.Provider actor={actor}>{element}</PlayerContext.Provider>);
+}
+
+function firstPushCall() {
+  const call = routerMock.push.mock.calls[0];
+  if (call === undefined) {
+    throw new Error('router.push was not called');
+  }
+  const [href, options] = call;
+  if (options === undefined) {
+    throw new Error('router.push was called without options');
+  }
+  return { href, options };
 }
 
 beforeEach(() => {
@@ -135,9 +155,9 @@ test('catalogue row opens the chapter list route with its book id and a constant
   screen.press('button', book.title);
 
   expect(routerMock.push).toHaveBeenCalledTimes(1);
-  const [href, options] = routerMock.push.mock.calls[0];
+  const { href, options } = firstPushCall();
   expect(href).toEqual({ params: { bookId: book.id }, pathname: '/book/[bookId]' });
-  expect(options.dangerouslySingular(undefined, {})).toBe('chapterList');
+  expect(singularId(options)).toBe('chapterList');
 });
 
 test('tapping a chapter starts it in the player and opens the player route with a constant singular id', async () => {
@@ -149,9 +169,9 @@ test('tapping a chapter starts it in the player and opens the player route with 
   screen.press('button', 'Evening');
 
   expect(routerMock.push).toHaveBeenCalledTimes(1);
-  const [href, options] = routerMock.push.mock.calls[0];
+  const { href, options } = firstPushCall();
   expect(href).toBe('/player');
-  expect(options.dangerouslySingular(undefined, {})).toBe('player');
+  expect(singularId(options)).toBe('player');
   await vi.waitFor(() => {
     expect(audioState.inputs).toEqual([
       {
@@ -159,20 +179,20 @@ test('tapping a chapter starts it in the player and opens the player route with 
         isLastTrack: true,
         startPosition: 0,
         title: book.title,
-        uri: book.chapters[2].uri,
+        uri: chapterOf(book, 2).uri,
       },
     ]);
   });
 });
 
 test('the resume bar shows the cover of the playing book, not of the open book', async () => {
-  const pageBook: Book = { ...book, coverUri: 'file:///covers/evenings.jpg' };
-  const playingBook: Book = {
+  const pageBook = testBook({ ...book, coverUri: 'file:///covers/evenings.jpg' });
+  const playingBook = testBook({
     chapters: [{ name: 'Other Morning', uri: 'file:///books/other/001.mp3' }],
     coverUri: 'file:///covers/other.jpg',
-    id: 'other',
+    id: 'otherbook',
     title: 'Other Book',
-  };
+  });
   searchParams.current = { bookId: pageBook.id };
   storageState.loadBook = async () => pageBook;
   const screen = renderScreenWithPlayer(<ChaptersRoute />, {
@@ -196,17 +216,17 @@ test('the resume bar shows the cover of the playing book, not of the open book',
 test('player route shows the chapter restored in the player context', async () => {
   const screen = renderScreenWithPlayer(<PlayerRoute />, restoredPlayback);
 
-  await screen.findByText(book.chapters[1].name);
+  await screen.findByText(chapterOf(book, 1).name);
   expect(screen.getByText(book.title)).toBeTruthy();
-  expect(screen.queryByText(book.chapters[0].name)).toBeNull();
-  expect(screen.queryByText(book.chapters[2].name)).toBeNull();
+  expect(screen.queryByText(chapterOf(book, 0).name)).toBeNull();
+  expect(screen.queryByText(chapterOf(book, 2).name)).toBeNull();
   expect(audioState.inputs).toEqual([
     {
       artworkUri: null,
       isLastTrack: false,
       startPosition: restoredPlayback.position,
       title: book.title,
-      uri: book.chapters[1].uri,
+      uri: chapterOf(book, 1).uri,
     },
   ]);
 });
@@ -243,7 +263,7 @@ test('chapter list back goes back when history exists and replaces with the cata
 
 test('player back goes back when history exists and replaces with the catalogue otherwise', async () => {
   const withHistory = renderScreenWithPlayer(<PlayerRoute />, restoredPlayback);
-  await withHistory.findByText(book.chapters[1].name);
+  await withHistory.findByText(chapterOf(book, 1).name);
   routerMock.canGoBack.mockReturnValue(true);
   withHistory.press('button', 'Back');
   expect(routerMock.back).toHaveBeenCalledTimes(1);
@@ -252,7 +272,7 @@ test('player back goes back when history exists and replaces with the catalogue 
 
   routerMock.back.mockReset();
   const withoutHistory = renderScreenWithPlayer(<PlayerRoute />, restoredPlayback);
-  await withoutHistory.findByText(book.chapters[1].name);
+  await withoutHistory.findByText(chapterOf(book, 1).name);
   routerMock.canGoBack.mockReturnValue(false);
   withoutHistory.press('button', 'Back');
   expect(routerMock.back).not.toHaveBeenCalled();

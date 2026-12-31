@@ -14,6 +14,7 @@ import { createActor, createAsyncLogic, toPromise, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { playerMachine } from '../player/playerMachine.ts';
 import type { RestoredPlayback } from '../player/savedPlayback.ts';
+import { chapterOf } from '../tests/testBook.ts';
 import { audio } from './audioPlayer.ts';
 import { importFolder, loadBook } from './bookStorage.ts';
 
@@ -372,7 +373,7 @@ function makeStatus(overrides: Partial<AudioStatus> = {}): AudioStatus {
     didJustFinish: false,
     duration: 100,
     error: null,
-    id: 'player-1',
+    id: 'player01',
     isBuffering: false,
     isLive: false,
     isLoaded: false,
@@ -769,9 +770,10 @@ test('imports a tagged MP3 folder and plays from the second chapter through the 
     timeout: 1000,
   });
   expect(audioMock.state.players).toHaveLength(1);
+  const secondChapter = chapterOf(imported, 1);
   const secondPlayer = playerAt(0);
-  expect(secondPlayer.source).toBe(imported.chapters[1].uri);
-  expect(imported.chapters[1].uri.endsWith('/002.mp3')).toBe(true);
+  expect(secondPlayer.source).toBe(secondChapter.uri);
+  expect(secondChapter.uri.endsWith('/002.mp3')).toBe(true);
 
   secondPlayer.emit(makeStatus({ isLoaded: true }));
   await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }), {
@@ -794,9 +796,10 @@ test('imports a tagged MP3 folder and plays from the second chapter through the 
     timeout: 1000,
   });
   expect(audioMock.state.players).toHaveLength(2);
+  const thirdChapter = chapterOf(imported, 2);
   const thirdPlayer = playerAt(1);
-  expect(thirdPlayer.source).toBe(imported.chapters[2].uri);
-  expect(imported.chapters[2].uri.endsWith('/003.mp3')).toBe(true);
+  expect(thirdPlayer.source).toBe(thirdChapter.uri);
+  expect(thirdChapter.uri.endsWith('/003.mp3')).toBe(true);
 
   thirdPlayer.emit(makeStatus({ isLoaded: true }));
   await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }), {

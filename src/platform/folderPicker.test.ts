@@ -60,11 +60,10 @@ const fs = vi.hoisted(() => {
       if (this.uri.startsWith('content://com.android.externalstorage.documents/')) {
         throw new Error('info must not be called for external storage');
       }
-      return {
-        exists: true,
-        files: this.displayNames ? [...this.displayNames] : undefined,
-        uri: this.uri,
-      };
+      if (this.displayNames) {
+        return { exists: true, files: [...this.displayNames], uri: this.uri };
+      }
+      return { exists: true, uri: this.uri };
     }
 
     static async pickDirectoryAsync(initialUri?: string): Promise<FakeDirectory> {

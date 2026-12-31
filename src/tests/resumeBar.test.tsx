@@ -1,33 +1,38 @@
 import { act, fireEvent } from '@testing-library/react';
+import type { ImperativeRouter } from 'expo-router';
 import type { ComponentType } from 'react';
 import { useSyncExternalStore } from 'react';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import type { AudioCommand, AudioEvent, AudioInput } from '../player/audioProtocol.ts';
 import { fakeFileSystem as fs } from './fakeFileSystem.ts';
+import type { PlainAudioEvent } from './plainAudioEvent.ts';
+import { singularId } from './singularId.ts';
 
 type Route = { readonly params: Record<string, string>; readonly pathname: string };
 
-const nav = vi.hoisted(() => ({
-  current: { params: {}, pathname: '/' } as Route,
-  listeners: new Set<() => void>(),
-  previous: [] as Array<Route>,
-  pushes: [] as Array<{ readonly href: unknown; readonly options: unknown }>,
-}));
+const nav = vi.hoisted(() => {
+  const current: Route = { params: {}, pathname: '/' };
+  const listeners = new Set<() => void>();
+  const previous: Array<Route> = [];
+  const pushes: Array<Parameters<ImperativeRouter['push']>> = [];
+  return { current, listeners, previous, pushes };
+});
 
-const audioState = vi.hoisted(() => ({
-  active: [] as Array<{
+const audioState = vi.hoisted(() => {
+  const active: Array<{
     readonly sendBack: (event: AudioEvent) => void;
     readonly token: symbol;
     readonly uri: string;
-  }>,
-  commands: [] as Array<{
+  }> = [];
+  const commands: Array<{
     readonly position?: number;
     readonly type: AudioCommand['type'];
     readonly uri: string;
-  }>,
-  inputs: [] as Array<AudioInput>,
-  lifecycle: [] as Array<string>,
-}));
+  }> = [];
+  const inputs: Array<AudioInput> = [];
+  const lifecycle: Array<string> = [];
+  return { active, commands, inputs, lifecycle };
+});
 
 function notifyRouter(): void {
   for (const listener of nav.listeners) {
@@ -62,6 +67,13 @@ function resolveRoute(href: unknown): Route {
   throw new Error(`Unsupported route: ${JSON.stringify(href)}`);
 }
 
+const push: ImperativeRouter['push'] = (href, options) => {
+  nav.pushes.push([href, options]);
+  nav.previous.push(nav.current);
+  nav.current = resolveRoute(href);
+  notifyRouter();
+};
+
 vi.mock('expo-file-system', async () => {
   const { fakeFileSystem } = await import('./fakeFileSystem.ts');
   return fakeFileSystem.module;
@@ -73,7 +85,7 @@ vi.mock('expo-localization', () => ({
 
 vi.mock('expo-router', async () => {
   const React = await import('react');
-  const router = {
+  const router: Pick<ImperativeRouter, 'back' | 'canGoBack' | 'dismissTo' | 'push' | 'replace'> = {
     back() {
       const previous = nav.previous.pop();
       if (previous) {
@@ -82,7 +94,7 @@ vi.mock('expo-router', async () => {
       }
     },
     canGoBack: () => nav.previous.length > 0,
-    dismissTo(href: unknown) {
+    dismissTo(href) {
       const target = resolveRoute(href);
       const index = nav.previous.findIndex((route) => route.pathname === target.pathname);
       if (index >= 0) {
@@ -91,20 +103,15 @@ vi.mock('expo-router', async () => {
       nav.current = target;
       notifyRouter();
     },
-    push(href: unknown, options?: unknown) {
-      nav.pushes.push({ href, options });
-      nav.previous.push(nav.current);
-      nav.current = resolveRoute(href);
-      notifyRouter();
-    },
-    replace(href: unknown) {
+    push,
+    replace(href) {
       nav.current = resolveRoute(href);
       notifyRouter();
     },
   };
 
   return {
-    Redirect: ({ href }: { readonly href: unknown }) => {
+    Redirect: ({ href }: { readonly href: Parameters<ImperativeRouter['replace']>[0] }) => {
       React.useEffect(() => {
         router.replace(href);
       }, [href]);
@@ -167,6 +174,14 @@ const meadow: SeedBook = {
   title: 'Meadow Days',
 };
 
+function seedChapter(book: SeedBook, position: number): SeedChapter {
+  const chapter = book.chapters[position];
+  if (chapter === undefined) {
+    throw new Error(`No chapter at position ${position} in "${book.title}"`);
+  }
+  return chapter;
+}
+
 function storeBook(book: SeedBook): void {
   const directory = `file:///documents/books/${book.id}`;
   fs.addDirectory(directory);
@@ -180,7 +195,7 @@ function storeBook(book: SeedBook): void {
 }
 
 function chapterUri(book: SeedBook, chapterIndex: number): string {
-  return `file:///documents/books/${book.id}/${book.chapters[chapterIndex].fileName}`;
+  return `file:///documents/books/${book.id}/${seedChapter(book, chapterIndex).fileName}`;
 }
 
 function subscribeToRouter(listener: () => void) {
@@ -263,7 +278,7 @@ async function openBook(screen: Screen, book: SeedBook): Promise<void> {
 }
 
 async function openChapter(screen: Screen, book: SeedBook, chapterIndex = 0): Promise<void> {
-  const chapter = book.chapters[chapterIndex];
+  const chapter = seedChapter(book, chapterIndex);
   await screen.findByRole('button', { name: chapter.name });
   screen.press('button', chapter.name);
   await screen.findByRole('heading', { name: chapter.name });
@@ -272,7 +287,7 @@ async function openChapter(screen: Screen, book: SeedBook, chapterIndex = 0): Pr
   });
 }
 
-function sendAudio(event: AudioEvent): void {
+function sendAudio(event: PlainAudioEvent): void {
   const current = audioState.active.at(-1);
   if (!current) {
     throw new Error('No audio actor is running');
@@ -292,27 +307,16 @@ function barTarget(screen: Screen, chapterName: string) {
   });
 }
 
-function singularId(options: unknown): string {
-  if (typeof options !== 'object' || options === null || !('dangerouslySingular' in options)) {
-    throw new Error('Missing dangerouslySingular option');
-  }
-  const { dangerouslySingular } = options;
-  if (typeof dangerouslySingular !== 'function') {
-    throw new Error('dangerouslySingular is not a function');
-  }
-  const result: unknown = dangerouslySingular(undefined, {});
-  if (typeof result !== 'string') {
-    throw new Error('Singular id is not a string');
-  }
-  return result;
-}
-
 function latestPush() {
   const push = nav.pushes.at(-1);
   if (!push) {
     throw new Error('No route push was recorded');
   }
-  return push;
+  const [href, options] = push;
+  if (options === undefined) {
+    throw new Error('Route push was recorded without options');
+  }
+  return { href, options };
 }
 
 function expectNoErrorText(screen: Screen): void {
@@ -435,10 +439,10 @@ test('tapping the bar opens the player without changing play or pause, once play
   await screen.findByRole('heading', { name: harbor.title });
 
   const commandsBeforePlayingTap = [...audioState.commands];
-  fireEvent.click(barTarget(screen, harbor.chapters[0].name));
+  fireEvent.click(barTarget(screen, seedChapter(harbor, 0).name));
   expect(latestPush().href).toBe('/player');
   expect(singularId(latestPush().options)).toBe('player');
-  await screen.findByRole('heading', { name: harbor.chapters[0].name });
+  await screen.findByRole('heading', { name: seedChapter(harbor, 0).name });
   expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
   expect(audioState.commands).toEqual(commandsBeforePlayingTap);
 
@@ -447,10 +451,10 @@ test('tapping the bar opens the player without changing play or pause, once play
   screen.press('button', 'Pause');
   expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   const commandsBeforePausedTap = [...audioState.commands];
-  fireEvent.click(barTarget(screen, harbor.chapters[0].name));
+  fireEvent.click(barTarget(screen, seedChapter(harbor, 0).name));
   expect(latestPush().href).toBe('/player');
   expect(singularId(latestPush().options)).toBe('player');
-  await screen.findByRole('heading', { name: harbor.chapters[0].name });
+  await screen.findByRole('heading', { name: seedChapter(harbor, 0).name });
   expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   expect(audioState.commands).toEqual(commandsBeforePausedTap);
 });
@@ -475,7 +479,7 @@ test('a chapter of another book replaces the remembered one', async () => {
 
   screen = await openApp();
   await screen.findByRole('button', { name: 'Close the player' });
-  expect(barTarget(screen, meadow.chapters[0].name)).toBeTruthy();
+  expect(barTarget(screen, seedChapter(meadow, 0).name)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^North Pier, .*Open the player$/ })).toBeNull();
   expect(screen.getByText('3 min left')).toBeTruthy();
   expect(audioState.inputs.at(-1)).toEqual({
@@ -498,7 +502,7 @@ test("tapping the bar's own chapter in the list starts it from 0", async () => {
   await screen.findByRole('heading', { name: harbor.title });
   const inputsBefore = audioState.inputs.length;
 
-  screen.press('button', harbor.chapters[0].name);
+  screen.press('button', seedChapter(harbor, 0).name);
   expect(latestPush().href).toBe('/player');
   await vi.waitFor(() => {
     expect(audioState.inputs).toHaveLength(inputsBefore + 1);
@@ -535,7 +539,7 @@ test('ending an earlier chapter shows the next one in the bar while ending the l
   sendAudio({ duration: 100, position: 30, type: 'audio.progress' });
   screen.press('button', 'Back');
   await screen.findByRole('heading', { name: harbor.title });
-  expect(barTarget(screen, harbor.chapters[1].name)).toBeTruthy();
+  expect(barTarget(screen, seedChapter(harbor, 1).name)).toBeTruthy();
   expect(screen.getByText('1 min left')).toBeTruthy();
 
   sendAudio({ type: 'audio.finished' });
@@ -643,7 +647,7 @@ test('a chapter tapped while another is remembered stays remembered when closed 
   sendAudio({ duration: 200, position: 40, type: 'audio.progress' });
   screen.press('button', 'Back');
   await screen.findByRole('heading', { name: harbor.title });
-  const nextChapter = harbor.chapters[1];
+  const nextChapter = seedChapter(harbor, 1);
   screen.press('button', nextChapter.name);
   await screen.findByRole('heading', { name: nextChapter.name });
   await closeApp(screen);
@@ -669,12 +673,12 @@ test('the next chapter started after a chapter ends is remembered when closed be
   await openChapter(screen, harbor);
   sendAudio({ type: 'audio.loaded' });
   sendAudio({ type: 'audio.finished' });
-  await screen.findByRole('heading', { name: harbor.chapters[1].name });
+  await screen.findByRole('heading', { name: seedChapter(harbor, 1).name });
   await closeApp(screen);
 
   screen = await openApp();
   await screen.findByRole('button', { name: 'Close the player' });
-  expect(barTarget(screen, harbor.chapters[1].name)).toBeTruthy();
+  expect(barTarget(screen, seedChapter(harbor, 1).name)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   expect(screen.queryByText(/min left/)).toBeNull();
   expect(audioState.inputs.at(-1)).toEqual({
@@ -703,8 +707,8 @@ test('a playback failure shows the bar error and cross, and Try again keeps the 
   expect(screen.getByText('This book could not be played.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
-  fireEvent.click(barTarget(screen, harbor.chapters[0].name));
-  await screen.findByRole('heading', { name: harbor.chapters[0].name });
+  fireEvent.click(barTarget(screen, seedChapter(harbor, 0).name));
+  await screen.findByRole('heading', { name: seedChapter(harbor, 0).name });
 
   const inputsBefore = audioState.inputs.length;
   screen.press('button', 'Try again');
