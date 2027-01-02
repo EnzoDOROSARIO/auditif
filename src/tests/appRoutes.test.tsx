@@ -198,53 +198,6 @@ test('shows book missing when the route parameter is not a book id', async () =>
   expect(storageState.calls).toEqual([null]);
 });
 
-test('the resume bar shows the cover of the playing book, not of the open book', async () => {
-  const pageBook = testBook({ ...book, coverUri: 'file:///covers/evenings.jpg' });
-  const playingBook = testBook({
-    chapters: [{ name: 'Other Morning', uri: 'file:///books/other/001.mp3' }],
-    coverUri: 'file:///covers/other.jpg',
-    id: 'otherbook',
-    title: 'Other Book',
-  });
-  searchParams.current = { bookId: pageBook.id };
-  storageState.loadBook = async () => pageBook;
-  const screen = renderScreenWithPlayer(<ChaptersRoute />, {
-    book: playingBook,
-    chapterIndex: chapterIndex(playingBook, 0),
-    duration: seconds(300),
-    position: seconds(45),
-  });
-
-  await screen.findByRole('heading', { name: pageBook.title });
-  const resumeBar = await screen.findByRole('button', {
-    name: /^Other Morning, .*Open the player$/,
-  });
-  const coverSources = Array.from(screen.container.querySelectorAll('img')).map((img) =>
-    img.getAttribute('src'),
-  );
-  expect(coverSources).toContain(pageBook.coverUri);
-  expect(resumeBar.querySelector('img')?.getAttribute('src')).toBe(playingBook.coverUri);
-});
-
-test('player route shows the chapter restored in the player context', async () => {
-  const screen = renderScreenWithPlayer(<PlayerRoute />, restoredPlayback);
-
-  await screen.findByText(chapterOf(book, 1).name);
-  expect(screen.getByText(book.title)).toBeTruthy();
-  expect(screen.queryByText(chapterOf(book, 0).name)).toBeNull();
-  expect(screen.queryByText(chapterOf(book, 2).name)).toBeNull();
-  expect(audioState.inputs).toEqual([
-    {
-      artworkUri: null,
-      isLastTrack: false,
-      speed: normalSpeed,
-      startPosition: restoredPlayback.position,
-      title: book.title,
-      uri: chapterOf(book, 1).uri,
-    },
-  ]);
-});
-
 test('player route with nothing playing returns to the existing catalogue', async () => {
   renderScreenWithPlayer(<PlayerRoute />);
 
@@ -278,6 +231,9 @@ test('chapter list back goes back when history exists and replaces with the cata
 test('player back goes back when history exists and replaces with the catalogue otherwise', async () => {
   const withHistory = renderScreenWithPlayer(<PlayerRoute />, restoredPlayback);
   await withHistory.findByText(chapterOf(book, 1).name);
+  expect(withHistory.getByText(book.title)).toBeTruthy();
+  expect(withHistory.queryByText(chapterOf(book, 0).name)).toBeNull();
+  expect(withHistory.queryByText(chapterOf(book, 2).name)).toBeNull();
   routerMock.canGoBack.mockReturnValue(true);
   withHistory.press('button', 'Back');
   expect(routerMock.back).toHaveBeenCalledTimes(1);

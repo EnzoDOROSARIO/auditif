@@ -22,7 +22,7 @@ import { formatPlaybackTime } from './formatPlaybackTime.ts';
 import { playbackSpeeds, type PlaybackSpeed } from './playbackSpeed.ts';
 import { PlayerBackdrop } from './PlayerBackdrop.tsx';
 import type { PlayerMachine } from './playerMachine.ts';
-import { showsPauseButton } from './playerMachine.ts';
+import { canSeek, showsPauseButton } from './playerMachine.ts';
 import { SeekBar } from './SeekBar.tsx';
 import { speedMenuMachine } from './speedMenuMachine.ts';
 
@@ -222,10 +222,7 @@ function PlayerSheet({ onBack, player }: PlayerScreenProps) {
   const isPause = showsPauseButton(snapshot);
   const duration = snapshot.context.duration;
   const position = snapshot.context.position;
-  const seekDisabled =
-    duration === null ||
-    snapshot.matches('finished') ||
-    snapshot.matches({ openChapter: { seekBar: 'waitingForAudio' } });
+  const seekDisabled = !canSeek(snapshot);
   const playbackTime = duration === null ? null : formatPlaybackTime(position, duration);
   const textScale = Math.min(fontScale, MAX_TEXT_SCALE);
   const fixedHeight =
