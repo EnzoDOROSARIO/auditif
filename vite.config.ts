@@ -44,7 +44,11 @@ export default defineConfig({
       'vite.config.ts.timestamp-*',
       'web-build/',
     ],
-    options: { typeAware: true, typeCheck: true },
+    options: {
+      typeAware: true,
+      // vp check has no flag to skip type errors.
+      typeCheck: process.env['SKIP_TYPE_CHECK'] !== 'true',
+    },
     rules: {
       '@typescript-eslint/ban-ts-comment': [
         'error',
@@ -79,8 +83,14 @@ export default defineConfig({
   },
   run: {
     tasks: {
+      lint: {
+        command: 'SKIP_TYPE_CHECK=true vp check --continue-on-error',
+      },
       'test:all': {
         command: 'vp check && vp test',
+      },
+      typecheck: {
+        command: 'vp check --no-fmt --no-lint',
       },
     },
   },
