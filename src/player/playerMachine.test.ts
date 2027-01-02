@@ -804,25 +804,21 @@ test('dragging follows the value, ignores progress, and seeks to the last value 
     vi.advanceTimersByTime(200);
     player.actor.send({ position: seconds(55), type: 'seekBar.dragged' });
     expect(player.actor.getSnapshot().context.position).toBe(55);
-    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
+    expect(seekCommands(player)).toEqual([]);
 
     vi.advanceTimersByTime(249);
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'dragging' } })).toBe(true);
-    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([]);
+    expect(seekCommands(player)).toEqual([]);
 
     vi.advanceTimersByTime(1);
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
     expect(player.actor.getSnapshot().context.position).toBe(55);
-    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toEqual([
-      { position: 55, type: 'audio.seek', uri: firstUri },
-    ]);
+    expect(seekCommands(player)).toEqual([{ position: 55, type: 'audio.seek', uri: firstUri }]);
 
     sendAudio(player, { duration: 100, position: 70, type: 'audio.progress' });
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
     expect(player.actor.getSnapshot().context.position).toBe(55);
-    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toHaveLength(
-      1,
-    );
+    expect(seekCommands(player)).toHaveLength(1);
 
     sendAudio(player, { position: 55, type: 'audio.seeked' });
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'following' } })).toBe(
@@ -830,9 +826,7 @@ test('dragging follows the value, ignores progress, and seeks to the last value 
     );
     sendAudio(player, { duration: 100, position: 58, type: 'audio.progress' });
     expect(player.actor.getSnapshot().context.position).toBe(58);
-    expect(player.audio.commands.filter((command) => command.type === 'audio.seek')).toHaveLength(
-      1,
-    );
+    expect(seekCommands(player)).toHaveLength(1);
   } finally {
     vi.useRealTimers();
   }
@@ -1064,13 +1058,13 @@ test('canSeek is false when nothing is playing', async () => {
   expect(canSeek(player.actor.getSnapshot())).toBe(false);
 });
 
-for (const seconds of [-15, 15] as const) {
-  const direction = seconds < 0 ? 'back' : 'forward';
+for (const skip of [-15, 15] as const) {
+  const direction = skip < 0 ? 'back' : 'forward';
   test(`a skip ${direction} moves at once, ignores progress until audio.seeked, then follows it`, async () => {
     const player = await openAtSeekBar(40, 100);
-    player.actor.send({ seconds, type: 'skipButton.pressed' });
+    player.actor.send({ seconds: skip, type: 'skipButton.pressed' });
 
-    const target = 40 + seconds;
+    const target = 40 + skip;
     expect(player.actor.getSnapshot().context.position).toBe(target);
     expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
     expect(seekCommands(player)).toEqual([{ position: target, type: 'audio.seek', uri: firstUri }]);
@@ -1218,11 +1212,11 @@ test('a drag right after a skip works as a normal drag', async () => {
   }
 });
 
-for (const seconds of [-15, 15] as const) {
-  const direction = seconds < 0 ? 'back' : 'forward';
+for (const skip of [-15, 15] as const) {
+  const direction = skip < 0 ? 'back' : 'forward';
   test(`a skip ${direction} sends nothing before the duration is known or after the last chapter finishes`, async () => {
     const player = await openBook();
-    player.actor.send({ seconds, type: 'skipButton.pressed' });
+    player.actor.send({ seconds: skip, type: 'skipButton.pressed' });
     expect(player.actor.getSnapshot().context.position).toBe(0);
     expect(player.actor.getSnapshot().context.duration).toBeNull();
     expect(player.audio.commands).toEqual([]);
@@ -1237,7 +1231,7 @@ for (const seconds of [-15, 15] as const) {
     expect(player.actor.getSnapshot().context.position).toBe(100);
     const commandsBefore = player.audio.commands.length;
 
-    player.actor.send({ seconds, type: 'skipButton.pressed' });
+    player.actor.send({ seconds: skip, type: 'skipButton.pressed' });
     expect(player.actor.getSnapshot().matches('finished')).toBe(true);
     expect(player.actor.getSnapshot().context.position).toBe(100);
     expect(player.audio.commands).toHaveLength(commandsBefore);

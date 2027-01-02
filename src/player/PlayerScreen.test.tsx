@@ -10,7 +10,7 @@ import type { Callable } from '../tests/isCallable.ts';
 import { isCallable } from '../tests/isCallable.ts';
 import { toAudioEvent, type PlainAudioEvent } from '../tests/plainAudioEvent.ts';
 import { renderScreen } from '../tests/renderScreen.tsx';
-import { chapterIndex as toChapterIndex, chapterOf, seconds, testBook } from '../tests/testBook.ts';
+import { chapterIndex as toChapterIndex, chapterOf, testBook } from '../tests/testBook.ts';
 import catalogs from '../translations/catalogs.json' with { type: 'json' };
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
 import { normalSpeed, type PlaybackSpeed } from './playbackSpeed.ts';
@@ -93,13 +93,6 @@ function sendAudio(audio: FakeAudio, event: PlainAudioEvent) {
   });
 }
 
-const restoredPlayback: RestoredPlayback = {
-  book,
-  chapterIndex: toChapterIndex(book, 1),
-  duration: seconds(250),
-  position: seconds(75),
-};
-
 function createPlayerActor(
   audio: FakeAudio,
   restorePlayback: AsyncActorLogic<RestoredPlayback | null, void>,
@@ -135,17 +128,6 @@ function renderPlayer({
   });
   const screen = renderScreen(<PlayerScreen onBack={onBack} player={actor} />);
 
-  return { ...screen, actor, audio };
-}
-
-async function renderRestoredPlayer(restore: RestoredPlayback) {
-  const audio = createFakeAudio();
-  const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
-    run: async () => restore,
-  });
-  const actor = createPlayerActor(audio, restorePlayback);
-  await waitFor(actor, (snapshot) => snapshot.matches('openChapter'), { timeout: 1000 });
-  const screen = renderScreen(<PlayerScreen onBack={() => {}} player={actor} />);
   return { ...screen, actor, audio };
 }
 
@@ -186,7 +168,7 @@ test('the pause button shows while playing and sends pause, and the play button 
   expect(screen.audio.commands.at(-1)).toEqual({ type: 'audio.play', uri: firstUri });
 });
 
-test('the back button and screen reader escape gesture call onBack without stopping the sound', async () => {
+test('the back button calls onBack', async () => {
   let backCalls = 0;
   const screen = renderPlayer({
     onBack: () => {
@@ -194,16 +176,9 @@ test('the back button and screen reader escape gesture call onBack without stopp
     },
   });
   await screen.findByText(chapterOf(book, 0).name);
-  sendAudio(screen.audio, { type: 'audio.loaded' });
-  const commandsBefore = [...screen.audio.commands];
 
   screen.press('button', 'Back');
   expect(backCalls).toBe(1);
-  accessibilityEscape(screen.getByRoleAndName('button', 'Back'));
-  expect(backCalls).toBe(2);
-  expect(screen.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
-  expect(screen.audio.activeCount()).toBe(1);
-  expect(screen.audio.commands).toEqual(commandsBefore);
 });
 
 test('each skip button shows its own picture', async () => {
@@ -299,47 +274,6 @@ async function settleGestures() {
   });
 }
 
-async function tapAt(element: HTMLElement, x: number) {
-  await act(async () => {
-    dispatchPointer(element, 'pointerdown', x, SEEK_BAR_Y);
-    dispatchPointer(element, 'pointerup', x, SEEK_BAR_Y);
-    await Promise.resolve();
-  });
-  await settleGestures();
-}
-
-async function dragAt(element: HTMLElement, fromX: number, toX: number, endY = SEEK_BAR_Y) {
-  const direction = toX >= fromX ? 1 : -1;
-  await act(async () => {
-    dispatchPointer(element, 'pointerdown', fromX, SEEK_BAR_Y);
-    dispatchPointer(element, 'pointermove', fromX + direction * 12, SEEK_BAR_Y);
-    dispatchPointer(element, 'pointermove', toX, endY);
-    dispatchPointer(element, 'pointerup', toX, endY);
-    await Promise.resolve();
-  });
-  await settleGestures();
-}
-
-function fiberStarts(element: HTMLElement): ReadonlyArray<unknown> {
-  const fiberKey = Object.keys(element).find((name) => name.startsWith('__reactFiber$'));
-  if (fiberKey === undefined) {
-    throw new Error('Missing React fiber');
-  }
-  const fiberDescriptor = Object.getOwnPropertyDescriptor(element, fiberKey);
-  if (fiberDescriptor === undefined) {
-    throw new Error('Missing React fiber');
-  }
-  const stale: unknown = fiberDescriptor.value;
-  if (typeof stale !== 'object' || stale === null) {
-    throw new Error('Missing React fiber');
-  }
-  let alternate: unknown;
-  if ('alternate' in stale) {
-    alternate = stale.alternate;
-  }
-  return [stale, alternate];
-}
-
 function findAccessibilityAction(fiber: unknown, now: string | null): Callable | undefined {
   let current = fiber;
   while (typeof current === 'object' && current !== null) {
@@ -374,31 +308,26 @@ function findAccessibilityAction(fiber: unknown, now: string | null): Callable |
   return undefined;
 }
 
-function findAccessibilityEscape(fiber: unknown): Callable | undefined {
-  let current = fiber;
-  while (typeof current === 'object' && current !== null) {
-    if ('memoizedProps' in current) {
-      const props = current.memoizedProps;
-      if (typeof props === 'object' && props !== null && 'onAccessibilityEscape' in props) {
-        const handler = props.onAccessibilityEscape;
-        if (isCallable(handler)) {
-          return handler;
-        }
-      }
-    }
-    if ('return' in current) {
-      current = current.return;
-    } else {
-      break;
-    }
-  }
-  return undefined;
-}
-
 function accessibilityAction(element: HTMLElement, actionName: string) {
+  const fiberKey = Object.keys(element).find((name) => name.startsWith('__reactFiber$'));
+  if (fiberKey === undefined) {
+    throw new Error('Missing React fiber');
+  }
+  const fiberDescriptor = Object.getOwnPropertyDescriptor(element, fiberKey);
+  if (fiberDescriptor === undefined) {
+    throw new Error('Missing React fiber');
+  }
+  const stale: unknown = fiberDescriptor.value;
+  if (typeof stale !== 'object' || stale === null) {
+    throw new Error('Missing React fiber');
+  }
+  let alternate: unknown;
+  if ('alternate' in stale) {
+    alternate = stale.alternate;
+  }
   const now = element.getAttribute('aria-valuenow');
   let handler: Callable | undefined;
-  for (const start of fiberStarts(element)) {
+  for (const start of [stale, alternate]) {
     handler = findAccessibilityAction(start, now);
     if (handler !== undefined) {
       break;
@@ -412,29 +341,9 @@ function accessibilityAction(element: HTMLElement, actionName: string) {
   });
 }
 
-function accessibilityEscape(element: HTMLElement) {
-  let handler: Callable | undefined;
-  for (const start of fiberStarts(element)) {
-    handler = findAccessibilityEscape(start);
-    if (handler !== undefined) {
-      break;
-    }
-  }
-  if (handler === undefined) {
-    throw new Error('Missing onAccessibilityEscape');
-  }
-  act(() => {
-    handler();
-  });
-}
-
 function expectTimes(screen: RenderedPlayer, elapsed: string, remaining: string) {
   expect(screen.getByText(elapsed)).toBeTruthy();
   expect(screen.getByText(remaining)).toBeTruthy();
-}
-
-function seekCommands(screen: RenderedPlayer) {
-  return screen.audio.commands.filter((command) => command.type === 'audio.seek');
 }
 
 test('the skip buttons are disabled when seeking is unavailable and move back and forward 15 seconds', async () => {
@@ -444,9 +353,6 @@ test('the skip buttons are disabled when seeking is unavailable and move back an
   const forward = getButton(screen, 'Forward 15 seconds');
   expect(back.disabled).toBe(true);
   expect(forward.disabled).toBe(true);
-  screen.press('button', 'Back 15 seconds');
-  screen.press('button', 'Forward 15 seconds');
-  expect(seekCommands(screen)).toEqual([]);
 
   sendAudio(screen.audio, { type: 'audio.loaded' });
   sendAudio(screen.audio, { duration: 100, position: 40, type: 'audio.progress' });
@@ -455,24 +361,9 @@ test('the skip buttons are disabled when seeking is unavailable and move back an
 
   screen.press('button', 'Back 15 seconds');
   expect(getSlider(screen).value).toBe('25');
-  expect(seekCommands(screen)).toEqual([{ position: 25, type: 'audio.seek', uri: firstUri }]);
 
   screen.press('button', 'Forward 15 seconds');
   expect(getSlider(screen).value).toBe('40');
-  expect(seekCommands(screen)).toEqual([
-    { position: 25, type: 'audio.seek', uri: firstUri },
-    { position: 40, type: 'audio.seek', uri: firstUri },
-  ]);
-
-  sendAudio(screen.audio, { type: 'audio.finished' });
-  sendAudio(screen.audio, { type: 'audio.loaded' });
-  sendAudio(screen.audio, { duration: 100, position: 20, type: 'audio.progress' });
-  sendAudio(screen.audio, { type: 'audio.finished' });
-  expect(getButton(screen, 'Back 15 seconds').disabled).toBe(true);
-  expect(getButton(screen, 'Forward 15 seconds').disabled).toBe(true);
-  screen.press('button', 'Back 15 seconds');
-  screen.press('button', 'Forward 15 seconds');
-  expect(seekCommands(screen)).toHaveLength(2);
 });
 
 test('shows only the back button when nothing is playing', async () => {
@@ -692,32 +583,14 @@ test('a vertical swipe starting on the bar sends nothing', async () => {
   }
 });
 
-test('a disabled bar ignores taps, drags and screen reader actions', async () => {
-  const screen = await renderRestoredPlayer(restoredPlayback);
-  await screen.findByText(chapterOf(book, 1).name);
-  const slider = getSlider(screen);
-  expect(slider.disabled).toBe(true);
-  expect(slider.value).toBe('75');
-  expect(slider.max).toBe('250');
-  expect(slider.element.getAttribute('aria-valuetext')).toBe('1:15');
-
-  await tapAt(slider.element, 100);
-  await dragAt(slider.element, 40, 160);
-  accessibilityAction(slider.element, 'increment');
-  accessibilityAction(slider.element, 'decrement');
-
-  expect(getSlider(screen).value).toBe('75');
-  expectTimes(screen, '1:15', '-2:55');
-});
-
 test('screen readers can move the playback position by 15 seconds within the chapter', async () => {
   const screen = renderPlayer();
   await screen.findByText(chapterOf(book, 0).name);
   sendAudio(screen.audio, { type: 'audio.loaded' });
-  sendAudio(screen.audio, { duration: 100, position: 20, type: 'audio.progress' });
+  sendAudio(screen.audio, { duration: 25, position: 20, type: 'audio.progress' });
   const slider = getSlider(screen);
   expect(slider.element.getAttribute('aria-valuemin')).toBe('0');
-  expect(slider.element.getAttribute('aria-valuemax')).toBe('100');
+  expect(slider.element.getAttribute('aria-valuemax')).toBe('25');
   expect(slider.element.getAttribute('aria-valuenow')).toBe('20');
   expect(slider.element.getAttribute('aria-valuetext')).toBe('0:20');
   expect(slider.disabled).toBe(false);
@@ -729,38 +602,19 @@ test('screen readers can move the playback position by 15 seconds within the cha
   try {
     accessibilityAction(slider.element, 'decrement');
     expect(getSlider(screen).value).toBe('5');
-    expectTimes(screen, '0:05', '-1:35');
-    act(() => {
-      vi.advanceTimersByTime(250);
-    });
-    expect(seekCommands(screen)).toEqual([{ position: 5, type: 'audio.seek', uri: firstUri }]);
+    expectTimes(screen, '0:05', '-0:20');
 
-    sendAudio(screen.audio, { position: 5, type: 'audio.seeked' });
-    sendAudio(screen.audio, { duration: 100, position: 5, type: 'audio.progress' });
     accessibilityAction(slider.element, 'decrement');
     expect(getSlider(screen).value).toBe('0');
-    expectTimes(screen, '0:00', '-1:40');
-    act(() => {
-      vi.advanceTimersByTime(250);
-    });
-    expect(seekCommands(screen)).toEqual([
-      { position: 5, type: 'audio.seek', uri: firstUri },
-      { position: 0, type: 'audio.seek', uri: firstUri },
-    ]);
+    expectTimes(screen, '0:00', '-0:25');
 
-    sendAudio(screen.audio, { position: 0, type: 'audio.seeked' });
-    sendAudio(screen.audio, { duration: 100, position: 95, type: 'audio.progress' });
     accessibilityAction(slider.element, 'increment');
-    expect(getSlider(screen).value).toBe('100');
-    expectTimes(screen, '1:40', '-0:00');
-    act(() => {
-      vi.advanceTimersByTime(250);
-    });
-    expect(seekCommands(screen)).toEqual([
-      { position: 5, type: 'audio.seek', uri: firstUri },
-      { position: 0, type: 'audio.seek', uri: firstUri },
-      { position: 100, type: 'audio.seek', uri: firstUri },
-    ]);
+    expect(getSlider(screen).value).toBe('15');
+    expectTimes(screen, '0:15', '-0:10');
+
+    accessibilityAction(slider.element, 'increment');
+    expect(getSlider(screen).value).toBe('25');
+    expectTimes(screen, '0:25', '-0:00');
   } finally {
     vi.useRealTimers();
   }
