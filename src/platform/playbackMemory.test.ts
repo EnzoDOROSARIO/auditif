@@ -37,20 +37,31 @@ const restoredPlayback: RestoredPlayback = {
   position: seconds(125),
 };
 
-function addStoredBook(): void {
-  fs.addDirectory(bookUri);
+const otherBook = testBook({
+  chapters: [
+    { name: 'Chapter 1', uri: 'file:///documents/books/book0002/001.m4a' },
+    { name: 'Chapter 2', uri: 'file:///documents/books/book0002/002.m4a' },
+  ],
+  coverUri: null,
+  id: 'book0002',
+  title: 'Another Book',
+});
+
+function addStoredBook(id: string = bookId, title = 'Tidewater'): void {
+  const directory = `file:///documents/books/${id}`;
+  fs.addDirectory(directory);
   fs.addFile(
-    `${bookUri}/book.json`,
+    `${directory}/book.json`,
     JSON.stringify({
       chapters: [
         { fileName: '001.m4a', name: 'Chapter 1' },
         { fileName: '002.m4a', name: 'Chapter 2' },
       ],
-      title: 'Tidewater',
+      title,
     }),
   );
-  fs.addFile(`${bookUri}/001.m4a`, 'first chapter');
-  fs.addFile(`${bookUri}/002.m4a`, 'second chapter');
+  fs.addFile(`${directory}/001.m4a`, 'first chapter');
+  fs.addFile(`${directory}/002.m4a`, 'second chapter');
 }
 
 let memory: typeof import('./playbackMemory.ts');
@@ -83,6 +94,27 @@ test('restores the saved book, chapter, position and duration after a restart', 
   await startApp();
 
   await expect(restore()).resolves.toEqual(restoredPlayback);
+});
+
+test('restores a chapter of another book after it replaces the saved one', async () => {
+  addStoredBook();
+  addStoredBook(otherBook.id, otherBook.title);
+  remember(savedPlayback);
+  remember({
+    bookId: otherBook.id,
+    chapterIndex: chapterIndex(otherBook, 1),
+    duration: seconds(300),
+    position: seconds(120),
+  });
+
+  await startApp();
+
+  await expect(restore()).resolves.toEqual({
+    book: otherBook,
+    chapterIndex: chapterIndex(otherBook, 1),
+    duration: seconds(300),
+    position: seconds(120),
+  });
 });
 
 test('restores the last save while the previous record stays whole in the other file', async () => {

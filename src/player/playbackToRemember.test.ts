@@ -17,6 +17,16 @@ const book: Book = testBook({
   title: 'The Quiet Library',
 });
 
+const otherBook: Book = testBook({
+  chapters: [
+    { name: 'Opening', uri: 'file:///books/other/01.mp3' },
+    { name: 'Closing', uri: 'file:///books/other/02.mp3' },
+  ],
+  coverUri: null,
+  id: 'otherbook',
+  title: 'Another Book',
+});
+
 const audio = createCallbackLogic<AudioCommand, AudioInput>({
   run: () => {},
 });
@@ -117,4 +127,49 @@ test('leaves the saved playback alone in playbackFailed', () => {
   actor.send({ type: 'audio.failed' });
   expect(actor.getSnapshot().matches('playbackFailed')).toBe(true);
   expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
+});
+
+test('a chapter of another book replaces the remembered one', () => {
+  const actor = openChapter();
+  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
+  actor.send({
+    book: otherBook,
+    chapterIndex: toChapterIndex(otherBook, 1),
+    type: 'chapter.opened',
+  });
+  actor.send({ duration: seconds(200), position: seconds(120), type: 'audio.progress' });
+  expect(playbackToRemember(actor.getSnapshot())).toEqual({
+    bookId: otherBook.id,
+    chapterIndex: 1,
+    duration: 200,
+    position: 120,
+  });
+});
+
+test('remembers a chapter tapped while another is remembered before the duration is known', () => {
+  const actor = openChapter();
+  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
+  actor.send({
+    book,
+    chapterIndex: toChapterIndex(book, 1),
+    type: 'chapter.opened',
+  });
+  expect(playbackToRemember(actor.getSnapshot())).toEqual({
+    bookId: book.id,
+    chapterIndex: 1,
+    duration: null,
+    position: 0,
+  });
+});
+
+test('remembers the next chapter started after a chapter ends before the duration is known', () => {
+  const actor = openChapter();
+  actor.send({ type: 'audio.loaded' });
+  actor.send({ type: 'audio.finished' });
+  expect(playbackToRemember(actor.getSnapshot())).toEqual({
+    bookId: book.id,
+    chapterIndex: 1,
+    duration: null,
+    position: 0,
+  });
 });

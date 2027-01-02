@@ -1467,3 +1467,28 @@ test('a chapter opened while restoring uses the speed given at the start', async
   expect(player.actor.getSnapshot().context.speed).toBe(1.8);
   expect(player.audio.inputs.at(-1)?.speed).toBe(1.8);
 });
+
+test('chapter.opened from another book replaces the playing book and starts from zero', async () => {
+  const player = await openAt('playing');
+  sendAudio(player, { duration: 200, position: 40, type: 'audio.progress' });
+
+  player.actor.send({
+    book: threeChapterBook,
+    chapterIndex: toChapterIndex(threeChapterBook, 1),
+    type: 'chapter.opened',
+  });
+
+  const snapshot = player.actor.getSnapshot();
+  expect(snapshot.context.book).toBe(threeChapterBook);
+  expect(snapshot.context.chapterIndex).toBe(1);
+  expect(snapshot.context.duration).toBeNull();
+  expect(snapshot.context.position).toBe(0);
+  expect(player.audio.inputs.at(-1)).toEqual({
+    artworkUri: null,
+    isLastTrack: false,
+    speed: normalSpeed,
+    startPosition: 0,
+    title: threeChapterBook.title,
+    uri: threeSecondUri,
+  });
+});
