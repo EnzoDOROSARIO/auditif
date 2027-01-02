@@ -145,10 +145,15 @@ export const playerMachine = setup({
   },
   states: {
     fileMissing: {
-      on: { retry: { target: 'openChapter.playback.opening' } },
+      on: {
+        pause: undefined,
+        play: undefined,
+        retry: { target: 'openChapter.playback.opening' },
+      },
     },
     finished: {
       on: {
+        pause: undefined,
         play: {
           context: {
             chapterIndex: firstChapterIndex,
@@ -157,6 +162,8 @@ export const playerMachine = setup({
           },
           target: 'openChapter.playback.starting',
         },
+        'seekBar.dragged': undefined,
+        'skipButton.pressed': undefined,
       },
     },
     nothingPlaying: {},
@@ -194,7 +201,7 @@ export const playerMachine = setup({
             !current.matches({ openChapter: { playback: 'playing' } }) &&
             !current.matches({ openChapter: { playback: 'interrupted' } })
           ) {
-            return;
+            return {};
           }
           const nextIndex = nextChapterIndex(context.book, context.chapterIndex);
           if (nextIndex !== null) {
@@ -217,6 +224,7 @@ export const playerMachine = setup({
             interrupted: {
               on: {
                 'audio.started': { target: 'playing' },
+                pause: undefined,
                 play: ({ children }, enq) => {
                   enq.sendTo(children.audio, { type: 'audio.play' });
                   return { target: 'playing' };
@@ -227,6 +235,7 @@ export const playerMachine = setup({
               on: {
                 'audio.loaded': { target: 'paused' },
                 play: { target: 'starting' },
+                retry: undefined,
               },
             },
             openingRestored: {
@@ -241,6 +250,8 @@ export const playerMachine = setup({
                 'audio.started': ({ children }, enq) => {
                   enq.sendTo(children.audio, { type: 'audio.pause' });
                 },
+                'audio.stopped': undefined,
+                pause: undefined,
                 play: ({ children }, enq) => {
                   enq.sendTo(children.audio, { type: 'audio.play' });
                   return { target: 'playing' };
@@ -249,11 +260,13 @@ export const playerMachine = setup({
             },
             playing: {
               on: {
+                'audio.started': undefined,
                 'audio.stopped': { target: 'interrupted' },
                 pause: ({ children }, enq) => {
                   enq.sendTo(children.audio, { type: 'audio.pause' });
                   return { target: 'paused' };
                 },
+                play: undefined,
               },
             },
             starting: {
@@ -263,6 +276,7 @@ export const playerMachine = setup({
                   return { target: 'playing' };
                 },
                 pause: { target: 'opening' },
+                play: undefined,
               },
             },
           },
@@ -288,6 +302,8 @@ export const playerMachine = setup({
                 },
               },
               on: {
+                'audio.progress': undefined,
+                'audio.seeked': undefined,
                 'seekBar.dragged': ({ context, event }) => ({
                   context: { position: clampSeconds(event.position, context.duration) },
                   reenter: true,
@@ -303,6 +319,7 @@ export const playerMachine = setup({
                     position: clampSeconds(event.position, event.duration),
                   },
                 }),
+                'audio.seeked': undefined,
                 'seekBar.dragged': ({ context, event }) => ({
                   context: { position: clampSeconds(event.position, context.duration) },
                   target: 'dragging',
@@ -311,10 +328,12 @@ export const playerMachine = setup({
             },
             seeking: {
               on: {
+                'audio.progress': undefined,
                 'audio.seeked': ({ context, event }) => {
                   if (event.position === context.position) {
                     return { target: 'following' };
                   }
+                  return {};
                 },
                 'seekBar.dragged': ({ context, event }) => ({
                   context: { position: clampSeconds(event.position, context.duration) },
@@ -334,7 +353,9 @@ export const playerMachine = setup({
                       target: 'following',
                     };
                   }
+                  return {};
                 },
+                'seekBar.dragged': undefined,
                 'skipButton.pressed': undefined,
               },
             },
@@ -344,7 +365,11 @@ export const playerMachine = setup({
       type: 'parallel',
     },
     playbackFailed: {
-      on: { retry: { target: 'openChapter.playback.opening' } },
+      on: {
+        pause: undefined,
+        play: undefined,
+        retry: { target: 'openChapter.playback.opening' },
+      },
     },
     restoring: {
       invoke: {

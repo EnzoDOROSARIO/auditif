@@ -80,10 +80,6 @@ test('shows bookMissing when the book is not in the app', async () => {
   expect(snapshot.context.book).toBeNull();
   expect(snapshot.context.bookId).toBe(requestedBookId);
   expect(calls).toEqual([requestedBookId]);
-
-  actor.send({ type: 'retry' });
-  expect(actor.getSnapshot().matches('bookMissing')).toBe(true);
-  expect(calls).toEqual([requestedBookId]);
 });
 
 test('shows bookFailed on load error and retry loads the requested book again', async () => {

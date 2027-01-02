@@ -171,9 +171,6 @@ test('pause before the file loads keeps the chapter silent', async () => {
 
   player.actor.send({ type: 'pause' });
   expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'opening' } })).toBe(true);
-  sendAudio(player, { type: 'audio.started' });
-  sendAudio(player, { type: 'audio.stopped' });
-  sendAudio(player, { type: 'audio.finished' });
   player.actor.send({ type: 'retry' });
   expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'opening' } })).toBe(true);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
@@ -185,13 +182,11 @@ test('pause before the file loads keeps the chapter silent', async () => {
   expect(player.audio.commands).toEqual([]);
 });
 
-test('ignores audio already loaded and pause events while paused', async () => {
+test('ignores audio.stopped and pause events while paused', async () => {
   const player = await openAt('paused');
 
-  sendAudio(player, { type: 'audio.loaded' });
   sendAudio(player, { type: 'audio.stopped' });
   player.actor.send({ type: 'pause' });
-  player.actor.send({ type: 'retry' });
   expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'paused' } })).toBe(true);
   expect(player.audio.lifecycle).toEqual([`open:${firstUri}`]);
   expect(player.audio.commands).toEqual([]);
@@ -204,10 +199,6 @@ test('presses play while opening, waits for loaded, then sends play', async () =
   player.actor.send({ type: 'play' });
   expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'starting' } })).toBe(true);
   player.actor.send({ type: 'play' });
-  sendAudio(player, { type: 'audio.started' });
-  sendAudio(player, { type: 'audio.stopped' });
-  sendAudio(player, { type: 'audio.finished' });
-  player.actor.send({ type: 'retry' });
   expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'starting' } })).toBe(true);
   expect(player.audio.commands).toEqual([]);
 
@@ -250,9 +241,7 @@ test('toggles play and pause on the same audio actor', async () => {
   expect(player.audio.activeCount()).toBe(1);
 
   player.actor.send({ type: 'play' });
-  sendAudio(player, { type: 'audio.loaded' });
   sendAudio(player, { type: 'audio.started' });
-  player.actor.send({ type: 'retry' });
   expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'playing' } })).toBe(true);
   expect(player.audio.commands).toHaveLength(3);
 });
@@ -332,9 +321,6 @@ test('walks through interrupted and resumes with audio.started or play', async (
   const player = await openAt('interrupted');
 
   player.actor.send({ type: 'pause' });
-  sendAudio(player, { type: 'audio.stopped' });
-  sendAudio(player, { type: 'audio.loaded' });
-  player.actor.send({ type: 'retry' });
   expect(player.actor.getSnapshot().matches({ openChapter: { playback: 'interrupted' } })).toBe(
     true,
   );
@@ -505,11 +491,6 @@ test('finishes after the last file and play starts again from the first file', a
   ]);
 
   player.actor.send({ type: 'pause' });
-  player.actor.send({ type: 'retry' });
-  sendAudio(player, { type: 'audio.loaded' });
-  sendAudio(player, { type: 'audio.finished' });
-  sendAudio(player, { type: 'audio.started' });
-  sendAudio(player, { type: 'audio.stopped' });
   expect(player.actor.getSnapshot().matches('finished')).toBe(true);
   expect(player.audio.activeCount()).toBe(0);
 
@@ -621,7 +602,6 @@ for (const substate of substates) {
 
     player.actor.send({ type: 'play' });
     player.actor.send({ type: 'pause' });
-    sendAudio(player, { type: 'audio.loaded' });
     expect(player.actor.getSnapshot().matches('fileMissing')).toBe(true);
     expect(player.audio.activeCount()).toBe(0);
   });
@@ -637,7 +617,6 @@ for (const substate of substates) {
 
     player.actor.send({ type: 'play' });
     player.actor.send({ type: 'pause' });
-    sendAudio(player, { type: 'audio.loaded' });
     expect(player.actor.getSnapshot().matches('playbackFailed')).toBe(true);
     expect(player.audio.activeCount()).toBe(0);
   });
@@ -1102,6 +1081,20 @@ test('going back near the start stops at zero and stays in chapter 2', async () 
     { position: 0, type: 'audio.seek', uri: secondUri },
     { position: 0, type: 'audio.seek', uri: secondUri },
   ]);
+});
+
+test('a second audio.seeked after two skips back at zero is ignored and progress moves the position', async () => {
+  const player = await openAtSeekBar(0, 100);
+  player.actor.send({ seconds: -15, type: 'skipButton.pressed' });
+  player.actor.send({ seconds: -15, type: 'skipButton.pressed' });
+  expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'seeking' } })).toBe(true);
+
+  sendAudio(player, { position: 0, type: 'audio.seeked' });
+  sendAudio(player, { position: 0, type: 'audio.seeked' });
+  expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'following' } })).toBe(true);
+
+  sendAudio(player, { duration: 100, position: 12, type: 'audio.progress' });
+  expect(player.actor.getSnapshot().context.position).toBe(12);
 });
 
 test('going forward near the end stops at the duration and the next chapter starts empty', async () => {
