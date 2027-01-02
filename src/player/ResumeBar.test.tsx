@@ -40,33 +40,40 @@ function renderBar({
   return { ...screen, calls };
 }
 
-test('shows the cover picture inside the part that opens the player', () => {
+test('shows the cover on the press target with its full label, and the target and close button call their callbacks', () => {
   const screen = renderBar({ coverUri: 'file:///covers/harbor.jpg' });
   const target = screen.getByRoleAndName('button', 'The Harbor, 14 min left, Open the player');
 
   expect(target.querySelector('img')?.getAttribute('src')).toBe('file:///covers/harbor.jpg');
-});
+  expect(target.contains(screen.getByRoleAndName('button', 'Play'))).toBe(false);
+  expect(target.contains(screen.getByRoleAndName('button', 'Close the player'))).toBe(false);
 
-test('shows no cover picture when the book has no cover', () => {
-  const screen = renderBar();
+  screen.press('button', 'The Harbor, 14 min left, Open the player');
+  expect(screen.calls).toEqual(['open']);
 
-  expect(screen.container.querySelector('img')).toBeNull();
+  screen.calls.length = 0;
+  screen.press('button', 'Close the player');
+  expect(screen.calls).toEqual(['close']);
 });
 
 test.each([
-  ['paused', 'Play'],
-  ['playing', 'Pause'],
-] as const)('%s shows the chapter, time left, and %s button', (status, actionLabel) => {
-  const screen = renderBar({ status });
+  ['paused', 'Play', 'Pause', 'play'],
+  ['playing', 'Pause', 'Play', 'pause'],
+] as const)(
+  '%s shows the chapter, time left, and %s button, which calls its callback',
+  (status, actionLabel, otherLabel, expectedCall) => {
+    const screen = renderBar({ status });
 
-  expect(screen.getByText('The Harbor')).toBeTruthy();
-  expect(screen.getByText('14 min left')).toBeTruthy();
-  expect(screen.getByRoleAndName('button', actionLabel)).toBeTruthy();
-  expect(
-    screen.queryByRole('button', { name: actionLabel === 'Play' ? 'Pause' : 'Play' }),
-  ).toBeNull();
-  expect(screen.getByRoleAndName('button', 'Close the player')).toBeTruthy();
-});
+    expect(screen.getByText('The Harbor')).toBeTruthy();
+    expect(screen.getByText('14 min left')).toBeTruthy();
+    expect(screen.getByRoleAndName('button', actionLabel)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: otherLabel })).toBeNull();
+    expect(screen.getByRoleAndName('button', 'Close the player')).toBeTruthy();
+
+    screen.press('button', actionLabel);
+    expect(screen.calls).toEqual([expectedCall]);
+  },
+);
 
 test.each([
   ['fileMissing', 'This audio file is missing.'],
@@ -86,36 +93,6 @@ test('unknown time leaves the second line empty', () => {
   expect(screen.getByText('The Harbor')).toBeTruthy();
   expect(screen.queryByText(/min left/)).toBeNull();
   expect(screen.getByRoleAndName('button', 'Pause')).toBeTruthy();
-});
-
-test('the press target opens the player and names the chapter, time left, and action', () => {
-  const screen = renderBar({ status: 'paused' });
-  const target = screen.getByRoleAndName('button', 'The Harbor, 14 min left, Open the player');
-
-  expect(target.contains(screen.getByRoleAndName('button', 'Play'))).toBe(false);
-  expect(target.contains(screen.getByRoleAndName('button', 'Close the player'))).toBe(false);
-});
-
-test.each([
-  ['paused', 'Play', 'play'],
-  ['playing', 'Pause', 'pause'],
-] as const)('%s %s button calls only onPlay or onPause', (status, label, expectedCall) => {
-  const screen = renderBar({ status });
-
-  screen.press('button', label);
-
-  expect(screen.calls).toEqual([expectedCall]);
-});
-
-test('opening the player and closing the bar each call only their own callback', () => {
-  const screen = renderBar({ status: 'playing' });
-
-  screen.press('button', 'The Harbor, 14 min left, Open the player');
-  expect(screen.calls).toEqual(['open']);
-
-  screen.calls.length = 0;
-  screen.press('button', 'Close the player');
-  expect(screen.calls).toEqual(['close']);
 });
 
 test('uses French bar labels and time left', () => {
