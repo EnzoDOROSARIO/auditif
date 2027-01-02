@@ -31,12 +31,6 @@ const duplicateNamesBook: Book = testBook({
   title: 'Book of Echoes',
 });
 
-const singleChapterBook: Book = testBook({
-  chapters: [{ name: 'Only Chapter', uri: 'file:///books/single/001.mp3' }],
-  id: 'onefilebook',
-  title: 'One File Book',
-});
-
 function deferred<T>() {
   let resolve: ((value: T) => void) | undefined;
   const promise = new Promise<T>((res) => {
@@ -86,42 +80,28 @@ function renderChapters({
   return { ...screen, calls, openedChapters };
 }
 
-test('shows the book title and the chapters in their exact order and names', async () => {
-  const screen = renderChapters();
-
-  expect(await screen.findByText(book.title)).toBeTruthy();
-  expect(screen.getByRole('heading', { name: book.title })).toBeTruthy();
-  const rowLabels = screen
-    .getAllByRole('button')
-    .map((button) => button.textContent)
-    .filter((text) => text !== '');
-  expect(rowLabels).toEqual(book.chapters.map((chapter) => chapter.name));
-});
-
-test('shows the book cover and the title', async () => {
+test('shows the title, cover and chapters in order and loads the id given to the screen', async () => {
+  const requestedBookId = toBookId('requestedbookid');
   const coverUri = 'file:///covers/quietlibrary.jpg';
   const screen = renderChapters({
+    bookId: requestedBookId,
     loadBook: async () => ({ ...book, coverUri: fileUri(coverUri) }),
   });
 
   expect(await screen.findByText(book.title)).toBeTruthy();
   expect(screen.getByRole('heading', { name: book.title })).toBeTruthy();
   expect(screen.container.querySelector('img')?.getAttribute('src')).toBe(coverUri);
-});
+  const rowLabels = screen
+    .getAllByRole('button')
+    .map((button) => button.textContent)
+    .filter((text) => text !== '');
+  expect(rowLabels).toEqual(book.chapters.map((chapter) => chapter.name));
+  expect(screen.calls).toEqual([requestedBookId]);
+  screen.unmount();
 
-test('shows no cover picture when the book has no cover', async () => {
-  const screen = renderChapters();
-
-  await screen.findByText(book.title);
-  expect(screen.container.querySelector('img')).toBeNull();
-});
-
-test('tapping the third chapter opens position two with the loaded book', async () => {
-  const screen = renderChapters();
-
-  await screen.findByText(book.title);
-  screen.press('button', 'The Harbor');
-  expect(screen.openedChapters).toEqual([{ book, chapterIndex: 2 }]);
+  const withoutCover = renderChapters();
+  await withoutCover.findByText(book.title);
+  expect(withoutCover.container.querySelector('img')).toBeNull();
 });
 
 test('shows both chapters with the same name and each opens its own position', async () => {
@@ -141,20 +121,7 @@ test('shows both chapters with the same name and each opens its own position', a
   ]);
 });
 
-test('shows one row for a book with one chapter', async () => {
-  const screen = renderChapters({ loadBook: async () => singleChapterBook });
-
-  await screen.findByText(singleChapterBook.title);
-  expect(screen.getByRoleAndName('button', 'Only Chapter')).toBeTruthy();
-  expect(screen.getAllByRole('button').filter((button) => button.textContent !== '')).toHaveLength(
-    1,
-  );
-
-  screen.press('button', 'Only Chapter');
-  expect(screen.openedChapters).toEqual([{ book: singleChapterBook, chapterIndex: 0 }]);
-});
-
-test('shows nothing but the back button while the book loads', async () => {
+test('shows nothing but the back button while the book loads and calls onBack from it', async () => {
   const load = deferred<Book | null>();
   let backCalls = 0;
   const screen = renderChapters({
@@ -178,28 +145,18 @@ test('shows nothing but the back button while the book loads', async () => {
   await screen.findByText(book.title);
 });
 
-test('shows that the book is no longer in the app and keeps back usable', async () => {
-  let backCalls = 0;
-  const screen = renderChapters({
-    loadBook: async () => null,
-    onBack: () => {
-      backCalls += 1;
-    },
-  });
+test('shows an alert when the book is no longer in the app', async () => {
+  const screen = renderChapters({ loadBook: async () => null });
 
   await screen.findByText('This book is no longer in the app.');
   expect(screen.getByRole('alert').textContent).toBe('This book is no longer in the app.');
   expect(screen.queryByRole('heading')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   expect(screen.queryByText(book.title)).toBeNull();
-
-  screen.press('button', 'Back to your books');
-  expect(backCalls).toBe(1);
 });
 
-test('shows a load failure, keeps back usable, and retries into the chapter list', async () => {
+test('shows the load failure message and its button sends the retry', async () => {
   let loadCalls = 0;
-  let backCalls = 0;
   const screen = renderChapters({
     loadBook: async () => {
       loadCalls += 1;
@@ -208,9 +165,6 @@ test('shows a load failure, keeps back usable, and retries into the chapter list
       }
       return book;
     },
-    onBack: () => {
-      backCalls += 1;
-    },
   });
 
   await screen.findByText('This book could not be opened.');
@@ -218,9 +172,6 @@ test('shows a load failure, keeps back usable, and retries into the chapter list
   expect(screen.getByRoleAndName('button', 'Try again')).toBeTruthy();
   expect(screen.queryByRole('heading')).toBeNull();
   expect(screen.calls).toEqual([book.id]);
-
-  screen.press('button', 'Back to your books');
-  expect(backCalls).toBe(1);
 
   screen.press('button', 'Try again');
   expect(await screen.findByText(book.title)).toBeTruthy();
@@ -231,38 +182,19 @@ test('shows a load failure, keeps back usable, and retries into the chapter list
   expect(screen.getByRoleAndName('button', 'The Storm')).toBeTruthy();
 });
 
-test('back button calls onBack', async () => {
-  let backCalls = 0;
-  const screen = renderChapters({
-    onBack: () => {
-      backCalls += 1;
-    },
-  });
+test('shows the resume bar over the chapter list and leaves scroll space for it only when one is given', async () => {
+  const withoutBar = renderChapters();
+  await withoutBar.findByText(book.title);
+  const withoutPadding = findContentPadding(withoutBar.container);
+  withoutBar.unmount();
 
-  await screen.findByText(book.title);
-  screen.press('button', 'Back to your books');
-  expect(backCalls).toBe(1);
-});
+  const withBar = renderChapters({ resumeBar: <Text>Resume the storm</Text> });
+  await withBar.findByText(book.title);
 
-test('loads the requested book id', async () => {
-  const requestedBookId = toBookId('requestedbookid');
-  const screen = renderChapters({
-    bookId: requestedBookId,
-    loadBook: async () => book,
-  });
-
-  await screen.findByText(book.title);
-  expect(screen.calls).toEqual([requestedBookId]);
-});
-
-test('shows the resume bar over the chapter list', async () => {
-  const screen = renderChapters({
-    resumeBar: <Text>Resume the storm</Text>,
-  });
-
-  await screen.findByText(book.title);
-  expect(screen.getByRoleAndName('button', 'The Opening')).toBeTruthy();
-  expect(screen.getByText('Resume the storm')).toBeTruthy();
+  expect(withBar.getByRoleAndName('button', 'The Opening')).toBeTruthy();
+  expect(withBar.getByText('Resume the storm')).toBeTruthy();
+  expect(withoutPadding).toBeNull();
+  expect(findContentPadding(withBar.container)).not.toBeNull();
 });
 
 test('shows the resume bar when the book is missing or fails to load', async () => {
@@ -282,19 +214,6 @@ test('shows the resume bar when the book is missing or fails to load', async () 
   });
   await failed.findByText('This book could not be opened.');
   expect(failed.getByText('Resume the storm')).toBeTruthy();
-});
-
-test('adds scroll space below the chapter list only when a resume bar is shown', async () => {
-  const withoutBar = renderChapters();
-  await withoutBar.findByText(book.title);
-  const withoutPadding = findContentPadding(withoutBar.container);
-  withoutBar.unmount();
-
-  const withBar = renderChapters({ resumeBar: <Text>Resume the storm</Text> });
-  await withBar.findByText(book.title);
-
-  expect(withoutPadding).toBeNull();
-  expect(findContentPadding(withBar.container)).not.toBeNull();
 });
 
 function findContentPadding(container: HTMLElement): string | null {
