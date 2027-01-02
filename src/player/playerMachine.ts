@@ -7,6 +7,7 @@ import {
   nextChapterIndex,
   type ChapterIndex,
 } from '../books/ChapterIndex.ts';
+import type { FileUri } from '../books/FileUri.ts';
 import type { AudioCommand, AudioInput } from './audioProtocol.ts';
 import { normalSpeed, type PlaybackSpeed } from './playbackSpeed.ts';
 import type { RestoredPlayback } from './savedPlayback.ts';
@@ -383,4 +384,41 @@ export function showsPauseButton(snapshot: SnapshotFrom<PlayerMachine>): boolean
     snapshot.matches({ openChapter: { playback: 'starting' } }) ||
     snapshot.matches({ openChapter: { playback: 'playing' } })
   );
+}
+
+type ResumeBarContent = {
+  readonly chapterName: string;
+  readonly coverUri: FileUri | null;
+  readonly secondsLeft: Seconds | null;
+  readonly status: 'fileMissing' | 'paused' | 'playbackFailed' | 'playing';
+};
+
+export function resumeBarContent(snapshot: SnapshotFrom<PlayerMachine>): ResumeBarContent | null {
+  if (
+    !snapshot.matches('openChapter') &&
+    !snapshot.matches('fileMissing') &&
+    !snapshot.matches('playbackFailed')
+  ) {
+    return null;
+  }
+  const { book, chapterIndex, duration, position } = snapshot.context;
+  if (book === null) {
+    return null;
+  }
+
+  let status: ResumeBarContent['status'];
+  if (snapshot.matches('fileMissing')) {
+    status = 'fileMissing';
+  } else if (snapshot.matches('playbackFailed')) {
+    status = 'playbackFailed';
+  } else {
+    status = showsPauseButton(snapshot) ? 'playing' : 'paused';
+  }
+
+  return {
+    chapterName: chapterAt(book, chapterIndex).name,
+    coverUri: book.coverUri,
+    secondsLeft: duration === null ? null : clampSeconds(duration - position, duration),
+    status,
+  };
 }

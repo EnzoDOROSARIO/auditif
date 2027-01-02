@@ -5,7 +5,7 @@ import { toAudioEvent, type PlainAudioEvent } from '../tests/plainAudioEvent.ts'
 import { chapterIndex as toChapterIndex, chapterOf, seconds, testBook } from '../tests/testBook.ts';
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
 import { normalSpeed, type PlaybackSpeed } from './playbackSpeed.ts';
-import { playerMachine } from './playerMachine.ts';
+import { playerMachine, resumeBarContent } from './playerMachine.ts';
 import type { RestoredPlayback } from './savedPlayback.ts';
 
 const book: Book = testBook({
@@ -1347,4 +1347,123 @@ test('changing speed while paused only sends audio.setSpeed and keeps the sound 
     { speed: 1.8, type: 'audio.setSpeed', uri: firstUri },
     { type: 'audio.play', uri: firstUri },
   ]);
+});
+
+const coveredBook: Book = testBook({
+  ...book,
+  coverUri: 'file:///documents/books/quietlibrary/cover.jpg',
+});
+
+type ResumeBarStatus = 'fileMissing' | 'paused' | 'playbackFailed' | 'playing';
+
+const resumeBarStatuses: ReadonlyArray<readonly [ResumeBarStatus, () => Promise<Player>]> = [
+  [
+    'playing',
+    async () => {
+      const player = await openBook(coveredBook, 1);
+      sendAudio(player, { type: 'audio.loaded' });
+      return player;
+    },
+  ],
+  [
+    'paused',
+    async () => {
+      const player = await openBook(coveredBook, 1);
+      player.actor.send({ type: 'pause' });
+      sendAudio(player, { type: 'audio.loaded' });
+      return player;
+    },
+  ],
+  [
+    'fileMissing',
+    async () => {
+      const player = await openBook(coveredBook, 1);
+      sendAudio(player, { type: 'audio.fileMissing' });
+      return player;
+    },
+  ],
+  [
+    'playbackFailed',
+    async () => {
+      const player = await openBook(coveredBook, 1);
+      sendAudio(player, { type: 'audio.failed' });
+      return player;
+    },
+  ],
+];
+
+for (const [status, open] of resumeBarStatuses) {
+  test(`${status} resume bar content names the chapter and uses the book cover`, async () => {
+    const player = await open();
+
+    expect(resumeBarContent(player.actor.getSnapshot())).toEqual({
+      chapterName: chapterOf(coveredBook, 1).name,
+      coverUri: coveredBook.coverUri,
+      secondsLeft: null,
+      status,
+    });
+  });
+}
+
+test('shows no resume bar while restoring, with nothing playing, or after the last chapter finished', async () => {
+  const restoring = startPlayer(new Promise<RestoredPlayback | null>(() => {}));
+  expect(restoring.actor.getSnapshot().matches('restoring')).toBe(true);
+  expect(resumeBarContent(restoring.actor.getSnapshot())).toBeNull();
+  restoring.actor.stop();
+
+  const nothing = startPlayer(null);
+  await waitFor(nothing.actor, (snapshot) => snapshot.matches('nothingPlaying'), {
+    timeout: 1000,
+  });
+  expect(resumeBarContent(nothing.actor.getSnapshot())).toBeNull();
+
+  const finished = await openBook(book, 1);
+  sendAudio(finished, { type: 'audio.loaded' });
+  sendAudio(finished, { type: 'audio.finished' });
+  expect(finished.actor.getSnapshot().matches('finished')).toBe(true);
+  expect(resumeBarContent(finished.actor.getSnapshot())).toBeNull();
+});
+
+test('shows no cover on the resume bar when the book has no cover', async () => {
+  const player = await openBook(book);
+
+  expect(resumeBarContent(player.actor.getSnapshot())).toEqual({
+    chapterName: chapterOf(book, 0).name,
+    coverUri: null,
+    secondsLeft: null,
+    status: 'playing',
+  });
+});
+
+test('resume bar seconds left is unknown until the duration arrives, then follows the position', async () => {
+  const player = await openBook(book);
+  expect(resumeBarContent(player.actor.getSnapshot())?.secondsLeft).toBeNull();
+
+  sendAudio(player, { duration: 300, position: 90, type: 'audio.progress' });
+  expect(resumeBarContent(player.actor.getSnapshot())?.secondsLeft).toBe(seconds(210));
+
+  sendAudio(player, { duration: 300, position: 130, type: 'audio.progress' });
+  expect(resumeBarContent(player.actor.getSnapshot())?.secondsLeft).toBe(seconds(170));
+});
+
+test('a chapter opened while restoring uses the speed given at the start', async () => {
+  let finishRestore: ((value: RestoredPlayback | null) => void) | undefined;
+  const pendingRestore = new Promise<RestoredPlayback | null>((resolve) => {
+    finishRestore = resolve;
+  });
+  const player = startPlayer(pendingRestore, 1.8);
+  expect(player.actor.getSnapshot().matches('restoring')).toBe(true);
+
+  player.actor.send({
+    book: threeChapterBook,
+    chapterIndex: toChapterIndex(threeChapterBook, 0),
+    type: 'chapter.opened',
+  });
+  expect(player.audio.inputs.at(-1)?.speed).toBe(1.8);
+
+  finishRestore?.(restoredPlayback);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(player.actor.getSnapshot().context.speed).toBe(1.8);
+  expect(player.audio.inputs.at(-1)?.speed).toBe(1.8);
 });
