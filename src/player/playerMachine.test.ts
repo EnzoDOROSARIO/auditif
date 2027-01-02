@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
+import type { EventRejection } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { toAudioEvent, type PlainAudioEvent } from '../tests/plainAudioEvent.ts';
 import {
@@ -107,6 +108,7 @@ function createFakeAudio() {
 
 function startPlayer(restore: RestoreOutcome = null, speed: PlaybackSpeed = normalSpeed) {
   const audio = createFakeAudio();
+  const rejected: Array<EventRejection> = [];
   const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
     run: async () => {
       const result = await restore;
@@ -119,9 +121,14 @@ function startPlayer(restore: RestoreOutcome = null, speed: PlaybackSpeed = norm
   const machine = playerMachine.provide({
     actors: { audio: audio.logic, restorePlayback },
   });
-  const actor = createActor(machine, { input: { speed } }).start();
+  const actor = createActor(machine, {
+    input: { speed },
+    onRejectedEvent: (rejection) => {
+      rejected.push(rejection);
+    },
+  }).start();
 
-  return { actor, audio };
+  return { actor, audio, rejected };
 }
 
 type Player = ReturnType<typeof startPlayer>;
@@ -1579,6 +1586,19 @@ test('changing speed while paused only sends audio.setSpeed and keeps the sound 
   ]);
 });
 
+test('choosing a speed while nothing is playing keeps it and sends nothing to the audio', async () => {
+  const player = startPlayer(null);
+  await waitFor(player.actor, (snapshot) => snapshot.matches('nothingPlaying'), {
+    timeout: 1000,
+  });
+
+  player.actor.send({ speed: 1.5, type: 'speed.chosen' });
+  expect(player.actor.getSnapshot().context.speed).toBe(1.5);
+  expect(player.rejected).toEqual([]);
+  expect(player.audio.commands).toEqual([]);
+  expect(player.audio.lifecycle).toEqual([]);
+});
+
 const coveredBook: Book = testBook({
   ...book,
   coverUri: 'file:///documents/books/quietlibrary/cover.jpg',
@@ -1722,3 +1742,86 @@ test('chapter.opened from another book replaces the playing book and starts from
     uri: threeSecondUri,
   });
 });
+
+const newChapterCases: ReadonlyArray<{
+  readonly duration: number | null;
+  readonly open: () => Promise<Player>;
+  readonly position: number;
+  readonly title: string;
+}> = [
+  {
+    duration: null,
+    open: async () => {
+      const player = await openAtSeekBar(10, 100);
+      player.actor.send({
+        book,
+        chapterIndex: toChapterIndex(book, 1),
+        type: 'chapter.opened',
+      });
+      return player;
+    },
+    position: 0,
+    title: 'another chapter opened while one plays',
+  },
+  {
+    duration: null,
+    open: async () => {
+      const player = await openAtSeekBar(10, 100);
+      sendAudio(player, { type: 'audio.finished' });
+      return player;
+    },
+    position: 0,
+    title: 'the next chapter after the end of one',
+  },
+  {
+    duration: null,
+    open: async () => {
+      const player = await openBook(book, 1);
+      sendAudio(player, { type: 'audio.loaded' });
+      sendAudio(player, { duration: 250, position: 25, type: 'audio.progress' });
+      sendAudio(player, { type: 'audio.finished' });
+      player.actor.send({ type: 'play' });
+      return player;
+    },
+    position: 0,
+    title: 'playing again after the end of the book',
+  },
+  {
+    duration: 100,
+    open: async () => {
+      const player = await openAtSeekBar(10, 100);
+      sendAudio(player, { type: 'audio.failed' });
+      player.actor.send({ type: 'retry' });
+      return player;
+    },
+    position: 10,
+    title: 'retrying after a failure',
+  },
+];
+
+for (const {
+  duration: expectedDuration,
+  open,
+  position: expectedPosition,
+  title,
+} of newChapterCases) {
+  test(`${title} ignores skip and drag until progress arrives`, async () => {
+    const player = await open();
+    const commandsBefore = [...player.audio.commands];
+
+    player.actor.send({ seconds: 15, type: 'skipButton.pressed' });
+    player.actor.send({ position: seconds(40), type: 'seekBar.dragged' });
+    const waiting = player.actor.getSnapshot();
+    expect(waiting.matches({ openChapter: { seekBar: 'waitingForAudio' } })).toBe(true);
+    expect(waiting.context.position).toBe(expectedPosition);
+    expect(waiting.context.duration).toBe(expectedDuration);
+    expect(canSeek(waiting)).toBe(false);
+    expect(player.audio.commands).toEqual(commandsBefore);
+
+    sendAudio(player, { duration: 100, position: 12, type: 'audio.progress' });
+    expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'following' } })).toBe(
+      true,
+    );
+    expect(canSeek(player.actor.getSnapshot())).toBe(true);
+  });
+}

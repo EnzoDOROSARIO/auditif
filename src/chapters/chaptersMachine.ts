@@ -6,7 +6,7 @@ type NoPayload = Record<never, never>;
 
 const loadBook = createAsyncLogic<Book | null, { bookId: BookId | null }>({
   run: async () => {
-    throw new Error('not provided');
+    throw new Error();
   },
 });
 
@@ -38,7 +38,6 @@ export const chaptersMachine = setup({
     choosingChapter: {},
     loadingBook: {
       invoke: {
-        id: 'loadBook',
         input: ({ context }) => ({ bookId: context.bookId }),
         onDone: ({ event }) =>
           event.output === null
