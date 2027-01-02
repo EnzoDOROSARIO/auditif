@@ -2,7 +2,7 @@ import type { Book, Chapter } from '../books/Book.ts';
 import { bookIdSchema, type BookId } from '../books/BookId.ts';
 import { chapterAt, chapterIndexIn, type ChapterIndex } from '../books/ChapterIndex.ts';
 import { fileUriSchema, type FileUri } from '../books/FileUri.ts';
-import { secondsSchema, type Seconds } from '../player/seconds.ts';
+import { durationSchema, secondsSchema, type Duration, type Seconds } from '../player/seconds.ts';
 
 type TestChapterInput = { readonly name: string; readonly uri: string };
 
@@ -23,6 +23,10 @@ export function fileUri(text: string): FileUri {
 
 export function seconds(value: number): Seconds {
   return secondsSchema.parse(value);
+}
+
+export function duration(value: number): Duration {
+  return durationSchema.parse(value);
 }
 
 export function chapterIndex(book: Book, position: number): ChapterIndex {

@@ -12,6 +12,7 @@ import { Platform } from 'react-native';
 import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, createAsyncLogic, toPromise, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
+import { playbackToRemember } from '../player/playbackToRemember.ts';
 import { playerMachine } from '../player/playerMachine.ts';
 import type { RestoredPlayback } from '../player/savedPlayback.ts';
 import {
@@ -20,9 +21,11 @@ import {
   chapterOf,
   fileUri,
   seconds,
+  testBook,
 } from '../tests/testBook.ts';
 import { audio } from './audioPlayer.ts';
 import { importFolder, loadBook } from './bookStorage.ts';
+import { rememberPlayback } from './playbackMemory.ts';
 
 const audioMock = vi.hoisted(() => {
   type StatusListener = (status: AudioStatus) => void;
@@ -226,7 +229,23 @@ const fsMock = vi.hoisted(() => {
       return new TextDecoder().decode(node.bytes);
     }
 
+    textSync(): string {
+      const node = state.nodes.get(normalize(this.uri));
+      if (!node || node.kind !== 'file') {
+        throw new Error('File does not exist');
+      }
+      return new TextDecoder().decode(node.bytes);
+    }
+
     async write(content: string, _options?: FileWriteOptions): Promise<void> {
+      ensureParentDirs(this.uri);
+      state.nodes.set(normalize(this.uri), {
+        bytes: new TextEncoder().encode(content),
+        kind: 'file',
+      });
+    }
+
+    writeSync(content: string): void {
       ensureParentDirs(this.uri);
       state.nodes.set(normalize(this.uri), {
         bytes: new TextEncoder().encode(content),
@@ -847,4 +866,56 @@ test('seeks the current chapter through the machine and platform', async () => {
     vi.useRealTimers();
   }
   actor.stop();
+});
+
+test('keeps the saved place when the phone reports a length of zero', async () => {
+  fsMock.addFile(firstUri, 'one');
+  fsMock.addFile(secondUri, 'two');
+  storeBook(['001.mp3', '002.mp3']);
+  const actor = await startStoredBook(0);
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'starting' } }), {
+    timeout: 1000,
+  });
+  const phonePlayer = playerAt(0);
+  phonePlayer.emit(makeStatus({ isLoaded: true }));
+  await waitFor(actor, (snapshot) => snapshot.matches({ openChapter: { playback: 'playing' } }), {
+    timeout: 1000,
+  });
+  phonePlayer.emit(makeStatus({ currentTime: 50, duration: 100, isLoaded: true, playing: true }));
+  await waitFor(
+    actor,
+    (snapshot) => snapshot.context.position === 50 && snapshot.context.duration === 100,
+    { timeout: 1000 },
+  );
+
+  phonePlayer.emit(makeStatus({ currentTime: 0, duration: 0, isLoaded: false }));
+  await flushMicrotasks();
+
+  const playback = playbackToRemember(actor.getSnapshot());
+  if (playback === undefined) {
+    throw new Error('Expected playback to remember');
+  }
+  rememberPlayback(playback, actor.getSnapshot().context.speed);
+  actor.stop();
+
+  vi.resetModules();
+  const { restorePlayback } = await import('./playbackMemory.ts');
+  const restoreActor = createActor(restorePlayback);
+  const restored = toPromise(restoreActor);
+  restoreActor.start();
+
+  const expectedBook = testBook({
+    chapters: [
+      { name: '001', uri: firstUri },
+      { name: '002', uri: secondUri },
+    ],
+    id: bookId,
+    title: 'Dune',
+  });
+  await expect(restored).resolves.toEqual({
+    book: expectedBook,
+    chapterIndex: 0,
+    duration: 100,
+    position: 50,
+  });
 });

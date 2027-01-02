@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
-import { chapterIndex as toChapterIndex, seconds, testBook } from '../tests/testBook.ts';
+import { chapterIndex as toChapterIndex, duration, seconds, testBook } from '../tests/testBook.ts';
 import type { AudioCommand, AudioInput } from './audioProtocol.ts';
 import { playbackToRemember } from './playbackToRemember.ts';
 import { playerMachine } from './playerMachine.ts';
@@ -46,7 +46,7 @@ function openChapter(position = 0, restore: RestoredPlayback | null = null) {
 
 test('remembers an open chapter with a known duration', () => {
   const actor = openChapter();
-  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
+  actor.send({ duration: duration(100), position: seconds(40), type: 'audio.progress' });
   expect(playbackToRemember(actor.getSnapshot())).toEqual({
     bookId: book.id,
     chapterIndex: 0,
@@ -60,7 +60,7 @@ test('remembers a restored chapter whose duration is known before audio progress
     createMachine({
       book,
       chapterIndex: toChapterIndex(book, 1),
-      duration: seconds(250),
+      duration: duration(250),
       position: seconds(75),
     }),
   ).start();
@@ -108,14 +108,14 @@ test('remembers an open chapter before the duration is known', () => {
 
 test('leaves the saved playback alone while dragging the seek bar', () => {
   const actor = openChapter();
-  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
+  actor.send({ duration: duration(100), position: seconds(40), type: 'audio.progress' });
   actor.send({ position: seconds(20), type: 'seekBar.dragged' });
   expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
 });
 
 test('leaves the saved playback alone in fileMissing', () => {
   const actor = openChapter();
-  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
+  actor.send({ duration: duration(100), position: seconds(40), type: 'audio.progress' });
   actor.send({ type: 'audio.fileMissing' });
   expect(actor.getSnapshot().matches('fileMissing')).toBe(true);
   expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
@@ -123,7 +123,7 @@ test('leaves the saved playback alone in fileMissing', () => {
 
 test('leaves the saved playback alone in playbackFailed', () => {
   const actor = openChapter();
-  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
+  actor.send({ duration: duration(100), position: seconds(40), type: 'audio.progress' });
   actor.send({ type: 'audio.failed' });
   expect(actor.getSnapshot().matches('playbackFailed')).toBe(true);
   expect(playbackToRemember(actor.getSnapshot())).toBeUndefined();
@@ -131,13 +131,13 @@ test('leaves the saved playback alone in playbackFailed', () => {
 
 test('a chapter of another book replaces the remembered one', () => {
   const actor = openChapter();
-  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
+  actor.send({ duration: duration(100), position: seconds(40), type: 'audio.progress' });
   actor.send({
     book: otherBook,
     chapterIndex: toChapterIndex(otherBook, 1),
     type: 'chapter.opened',
   });
-  actor.send({ duration: seconds(200), position: seconds(120), type: 'audio.progress' });
+  actor.send({ duration: duration(200), position: seconds(120), type: 'audio.progress' });
   expect(playbackToRemember(actor.getSnapshot())).toEqual({
     bookId: otherBook.id,
     chapterIndex: 1,
@@ -148,7 +148,7 @@ test('a chapter of another book replaces the remembered one', () => {
 
 test('remembers a chapter tapped while another is remembered before the duration is known', () => {
   const actor = openChapter();
-  actor.send({ duration: seconds(100), position: seconds(40), type: 'audio.progress' });
+  actor.send({ duration: duration(100), position: seconds(40), type: 'audio.progress' });
   actor.send({
     book,
     chapterIndex: toChapterIndex(book, 1),

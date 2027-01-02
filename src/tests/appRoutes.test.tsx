@@ -16,7 +16,7 @@ import { playerMachine } from '../player/playerMachine.ts';
 import type { RestoredPlayback } from '../player/savedPlayback.ts';
 import { renderScreen } from './renderScreen.tsx';
 import { singularId } from './singularId.ts';
-import { chapterIndex, chapterOf, seconds, testBook } from './testBook.ts';
+import { chapterIndex, chapterOf, duration, seconds, testBook } from './testBook.ts';
 
 const routerMock = vi.hoisted(() => ({
   back: vi.fn<ImperativeRouter['back']>(),
@@ -111,7 +111,7 @@ const book: Book = testBook({
 const restoredPlayback: RestoredPlayback = {
   book,
   chapterIndex: chapterIndex(book, 1),
-  duration: seconds(300),
+  duration: duration(300),
   position: seconds(45),
 };
 

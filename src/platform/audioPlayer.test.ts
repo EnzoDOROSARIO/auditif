@@ -12,7 +12,7 @@ import { beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createActor, setup, types, waitFor } from 'xstate';
 import type { AudioEvent, AudioInput } from '../player/audioProtocol.ts';
 import { normalSpeed, type PlaybackSpeed } from '../player/playbackSpeed.ts';
-import type { Seconds } from '../player/seconds.ts';
+import type { Duration, Seconds } from '../player/seconds.ts';
 import { fileUri, seconds } from '../tests/testBook.ts';
 
 const audioMock = vi.hoisted(() => {
@@ -198,7 +198,7 @@ function makeStatus(overrides: Partial<AudioStatus> = {}): AudioStatus {
 
 type HarnessContext = {
   events: Array<AudioEvent>;
-  progress: Array<{ duration: Seconds; position: Seconds }>;
+  progress: Array<{ duration: Duration; position: Seconds }>;
   received: Array<AudioEvent>;
 };
 
@@ -257,7 +257,7 @@ function createHarness(audioLogic: AudioLogic, input: AudioInput) {
         'audio.fileMissing': types<Record<string, never>>(),
         'audio.finished': types<Record<string, never>>(),
         'audio.loaded': types<Record<string, never>>(),
-        'audio.progress': types<{ duration: Seconds; position: Seconds }>(),
+        'audio.progress': types<{ duration: Duration; position: Seconds }>(),
         'audio.resumedFromNotification': types<Record<string, never>>(),
         'audio.seeked': types<{ position: Seconds }>(),
         'audio.started': types<Record<string, never>>(),
@@ -990,12 +990,12 @@ test('clamps negative finite status times to zero after flooring', async () => {
   actor.start();
   const player = lastPlayer();
 
-  player.emit(makeStatus({ currentTime: -1.2, duration: -3.4, isLoaded: true }));
+  player.emit(makeStatus({ currentTime: -1.2, duration: 100, isLoaded: true }));
   await waitFor(actor, (snapshot) => snapshot.context.progress.length === 1, {
     timeout: 1000,
   });
 
-  expect(actor.getSnapshot().context.progress).toEqual([{ duration: 0, position: 0 }]);
+  expect(actor.getSnapshot().context.progress).toEqual([{ duration: 100, position: 0 }]);
   actor.stop();
 });
 

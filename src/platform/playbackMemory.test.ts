@@ -3,7 +3,13 @@ import { createActor, toPromise } from 'xstate';
 import { normalSpeed } from '../player/playbackSpeed.ts';
 import type { RestoredPlayback, SavedPlayback } from '../player/savedPlayback.ts';
 import { fakeFileSystem as fs } from '../tests/fakeFileSystem.ts';
-import { bookId as toBookId, chapterIndex, seconds, testBook } from '../tests/testBook.ts';
+import {
+  bookId as toBookId,
+  chapterIndex,
+  duration,
+  seconds,
+  testBook,
+} from '../tests/testBook.ts';
 
 vi.mock('expo-file-system', async () => {
   const { fakeFileSystem } = await import('../tests/fakeFileSystem.ts');
@@ -26,14 +32,14 @@ const savedBook = testBook({
 const savedPlayback: SavedPlayback = {
   bookId,
   chapterIndex: chapterIndex(savedBook, 1),
-  duration: seconds(640),
+  duration: duration(640),
   position: seconds(125),
 };
 
 const restoredPlayback: RestoredPlayback = {
   book: savedBook,
   chapterIndex: chapterIndex(savedBook, 1),
-  duration: seconds(640),
+  duration: duration(640),
   position: seconds(125),
 };
 
@@ -103,7 +109,7 @@ test('restores a chapter of another book after it replaces the saved one', async
   remember({
     bookId: otherBook.id,
     chapterIndex: chapterIndex(otherBook, 1),
-    duration: seconds(300),
+    duration: duration(300),
     position: seconds(120),
   });
 
@@ -112,7 +118,7 @@ test('restores a chapter of another book after it replaces the saved one', async
   await expect(restore()).resolves.toEqual({
     book: otherBook,
     chapterIndex: chapterIndex(otherBook, 1),
-    duration: seconds(300),
+    duration: duration(300),
     position: seconds(120),
   });
 });
