@@ -8,7 +8,7 @@ import {
 import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { createCallbackLogic } from 'xstate';
-import type { AudioCommand, AudioInput } from '../player/audioProtocol.ts';
+import type { AudioCommand, AudioEvent, AudioInput } from '../player/audioProtocol.ts';
 import { clampSeconds } from '../player/seconds.ts';
 
 // Native status updates keep arriving in background, where Android pauses JS timers.
@@ -36,7 +36,8 @@ function releaseFinishedPlayer(): void {
 }
 
 export const audio = createCallbackLogic<AudioCommand, AudioInput>(
-  ({ input, receive, sendBack }) => {
+  ({ input, receive, sendBack: sendToPlayer }) => {
+    const sendBack = (event: AudioEvent) => sendToPlayer(event);
     if (!new File(input.uri).exists) {
       releaseFinishedPlayer();
       sendBack({ type: 'audio.fileMissing' });

@@ -435,9 +435,6 @@ export function resumeBarContent(snapshot: SnapshotFrom<PlayerMachine>): ResumeB
     return null;
   }
   const { book, chapterIndex, duration, position } = snapshot.context;
-  if (book === null) {
-    return null;
-  }
 
   let status: ResumeBarContent['status'];
   if (snapshot.matches('fileMissing')) {
