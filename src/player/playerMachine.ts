@@ -386,6 +386,14 @@ export function showsPauseButton(snapshot: SnapshotFrom<PlayerMachine>): boolean
   );
 }
 
+export function canSeek(snapshot: SnapshotFrom<PlayerMachine>): boolean {
+  return (
+    snapshot.matches('openChapter') &&
+    snapshot.context.duration !== null &&
+    !snapshot.matches({ openChapter: { seekBar: 'waitingForAudio' } })
+  );
+}
+
 type ResumeBarContent = {
   readonly chapterName: string;
   readonly coverUri: FileUri | null;
