@@ -1,5 +1,5 @@
 import type { AudioEvent } from '../player/audioProtocol.ts';
-import { seconds } from './testBook.ts';
+import { duration, seconds } from './testBook.ts';
 
 export type PlainAudioEvent =
   | { readonly type: 'audio.loaded' }
@@ -24,7 +24,7 @@ export function toAudioEvent(event: PlainAudioEvent): AudioEvent {
       return { type: 'audio.loaded' };
     case 'audio.progress':
       return {
-        duration: seconds(event.duration),
+        duration: duration(event.duration),
         position: seconds(event.position),
         type: 'audio.progress',
       };

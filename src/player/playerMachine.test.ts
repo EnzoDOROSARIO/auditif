@@ -2,7 +2,13 @@ import { expect, test, vi } from 'vite-plus/test';
 import { createActor, createAsyncLogic, createCallbackLogic, waitFor } from 'xstate';
 import type { Book } from '../books/Book.ts';
 import { toAudioEvent, type PlainAudioEvent } from '../tests/plainAudioEvent.ts';
-import { chapterIndex as toChapterIndex, chapterOf, seconds, testBook } from '../tests/testBook.ts';
+import {
+  chapterIndex as toChapterIndex,
+  chapterOf,
+  duration,
+  seconds,
+  testBook,
+} from '../tests/testBook.ts';
 import type { AudioCommand, AudioEvent, AudioInput } from './audioProtocol.ts';
 import { normalSpeed, type PlaybackSpeed } from './playbackSpeed.ts';
 import { canSeek, playerMachine, resumeBarContent } from './playerMachine.ts';
@@ -37,7 +43,7 @@ const threeThirdUri = chapterOf(threeChapterBook, 2).uri;
 const restoredPlayback: RestoredPlayback = {
   book,
   chapterIndex: toChapterIndex(book, 1),
-  duration: seconds(250),
+  duration: duration(250),
   position: seconds(75),
 };
 
@@ -684,7 +690,7 @@ function seekCommands(player: Player) {
   return player.audio.commands.filter((command) => command.type === 'audio.seek');
 }
 
-test('starts with an unknown duration and follows the first positive progress', async () => {
+test('starts with an unknown duration and follows the first progress', async () => {
   const player = await openBook();
   expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'waitingForAudio' } })).toBe(
     true,
@@ -693,7 +699,6 @@ test('starts with an unknown duration and follows the first positive progress', 
   expect(player.actor.getSnapshot().context.duration).toBeNull();
 
   player.actor.send({ position: seconds(5), type: 'seekBar.dragged' });
-  sendAudio(player, { duration: 0, position: 5, type: 'audio.progress' });
   expect(player.actor.getSnapshot().matches({ openChapter: { seekBar: 'waitingForAudio' } })).toBe(
     true,
   );

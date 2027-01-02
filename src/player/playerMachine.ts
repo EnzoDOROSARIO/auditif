@@ -11,7 +11,7 @@ import type { FileUri } from '../books/FileUri.ts';
 import type { AudioCommand, AudioInput } from './audioProtocol.ts';
 import { normalSpeed, type PlaybackSpeed } from './playbackSpeed.ts';
 import type { RestoredPlayback } from './savedPlayback.ts';
-import { clampSeconds, noSeconds, type Seconds } from './seconds.ts';
+import { clampSeconds, noSeconds, type Duration, type Seconds } from './seconds.ts';
 
 type NoPayload = Record<never, never>;
 
@@ -45,7 +45,7 @@ export const playerMachine = setup({
     context: types<{
       book: Book | null;
       chapterIndex: ChapterIndex;
-      duration: Seconds | null;
+      duration: Duration | null;
       position: Seconds;
       speed: PlaybackSpeed;
     }>(),
@@ -54,7 +54,7 @@ export const playerMachine = setup({
       'audio.fileMissing': types<NoPayload>(),
       'audio.finished': types<NoPayload>(),
       'audio.loaded': types<NoPayload>(),
-      'audio.progress': types<{ duration: Seconds; position: Seconds }>(),
+      'audio.progress': types<{ duration: Duration; position: Seconds }>(),
       'audio.resumedFromNotification': types<NoPayload>(),
       'audio.seeked': types<{ position: Seconds }>(),
       'audio.started': types<NoPayload>(),
@@ -343,18 +343,13 @@ export const playerMachine = setup({
             },
             waitingForAudio: {
               on: {
-                'audio.progress': ({ event }) => {
-                  if (event.duration > 0) {
-                    return {
-                      context: {
-                        duration: event.duration,
-                        position: clampSeconds(event.position, event.duration),
-                      },
-                      target: 'following',
-                    };
-                  }
-                  return {};
-                },
+                'audio.progress': ({ event }) => ({
+                  context: {
+                    duration: event.duration,
+                    position: clampSeconds(event.position, event.duration),
+                  },
+                  target: 'following',
+                }),
                 'seekBar.dragged': undefined,
                 'skipButton.pressed': undefined,
               },

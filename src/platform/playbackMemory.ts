@@ -5,7 +5,7 @@ import { bookIdSchema, type BookId } from '../books/BookId.ts';
 import { chapterAt, chapterIndexIn } from '../books/ChapterIndex.ts';
 import { normalSpeed, playbackSpeedSchema, type PlaybackSpeed } from '../player/playbackSpeed.ts';
 import type { RestoredPlayback, SavedPlayback } from '../player/savedPlayback.ts';
-import { secondsSchema, type Seconds } from '../player/seconds.ts';
+import { durationSchema, secondsSchema, type Duration } from '../player/seconds.ts';
 import { z } from '../zod.ts';
 import { readStoredBook } from './bookStorage.ts';
 
@@ -93,14 +93,11 @@ function samePlayback(left: RawPlayback | null, right: RawPlayback | null): bool
   );
 }
 
-function hasUsableProgress({ duration, position }: RawPlayback): boolean {
+function hasUsableProgress(duration: Duration | null, position: number): boolean {
   if (!Number.isFinite(position) || position < 0) {
     return false;
   }
-  if (duration === null) {
-    return true;
-  }
-  return Number.isFinite(duration) && duration > 0 && position <= duration;
+  return duration === null || position <= duration;
 }
 
 function chapterFileExists(uri: string): boolean {
@@ -126,7 +123,15 @@ export const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
       return null;
     }
     const { playback } = newest;
-    if (!hasUsableProgress(playback)) {
+    let duration: Duration | null = null;
+    if (playback.duration !== null) {
+      const parsedDuration = durationSchema.safeParse(playback.duration);
+      if (!parsedDuration.success) {
+        return null;
+      }
+      duration = parsedDuration.data;
+    }
+    if (!hasUsableProgress(duration, playback.position)) {
       return null;
     }
 
@@ -134,14 +139,6 @@ export const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
     const position = secondsSchema.safeParse(playback.position);
     if (!bookId.success || !position.success) {
       return null;
-    }
-    let duration: Seconds | null = null;
-    if (playback.duration !== null) {
-      const parsedDuration = secondsSchema.safeParse(playback.duration);
-      if (!parsedDuration.success) {
-        return null;
-      }
-      duration = parsedDuration.data;
     }
 
     const book = await readPlaybackBook(bookId.data);

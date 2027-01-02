@@ -8,13 +8,13 @@ import {
   useTapGesture,
 } from 'react-native-gesture-handler';
 import { formatPlaybackTime } from './formatPlaybackTime.ts';
-import { clampSeconds, type Seconds } from './seconds.ts';
+import { clampSeconds, type Duration, type Seconds } from './seconds.ts';
 
 const DRAG_THRESHOLD = 8;
 
 type SeekBarProps = {
   readonly disabled: boolean;
-  readonly duration: Seconds | null;
+  readonly duration: Duration | null;
   readonly onSeek: (position: Seconds) => void;
   readonly position: Seconds;
 };
@@ -23,7 +23,7 @@ export function SeekBar({ disabled, duration, onSeek, position }: SeekBarProps) 
   const trackWidth = useRef(0);
 
   const seekAt = (x: number) => {
-    if (duration === null || duration <= 0 || trackWidth.current <= 0) {
+    if (duration === null || trackWidth.current <= 0) {
       return;
     }
     const ratio = Math.min(1, Math.max(0, x / trackWidth.current));
@@ -59,7 +59,7 @@ export function SeekBar({ disabled, duration, onSeek, position }: SeekBarProps) 
   const current = duration === null ? position : clampSeconds(position, duration);
   const elapsed = duration === null ? '' : formatPlaybackTime(position, duration).elapsed;
   const fillPercentage =
-    duration !== null && duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0;
+    duration !== null ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0;
 
   const adjustBy = (seconds: number) => {
     if (disabled || duration === null) {

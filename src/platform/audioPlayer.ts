@@ -9,7 +9,7 @@ import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { createCallbackLogic } from 'xstate';
 import type { AudioCommand, AudioEvent, AudioInput } from '../player/audioProtocol.ts';
-import { clampSeconds } from '../player/seconds.ts';
+import { clampSeconds, wholeDuration } from '../player/seconds.ts';
 
 // Native status updates keep arriving in background, where Android pauses JS timers.
 const handoverSeconds = 5;
@@ -100,11 +100,11 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
       if (status.isLoaded && stage === 'waiting') {
         if (startPosition > 0) {
           stage = 'jumping';
-          const loadedDuration = status.duration;
+          const loadedDuration = wholeDuration(status.duration);
           const target =
-            Number.isFinite(loadedDuration) && loadedDuration > 0
-              ? clampSeconds(Math.min(startPosition, Math.floor(loadedDuration) - 1), startPosition)
-              : startPosition;
+            loadedDuration === null
+              ? startPosition
+              : clampSeconds(Math.min(startPosition, loadedDuration - 1), startPosition);
           void player.seekTo(target, 0, 0).then(
             () => {
               if (stopped || stage !== 'jumping') {
@@ -112,10 +112,11 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
               }
               stage = 'ready';
               sendBack({ type: 'audio.loaded' });
-              const duration = latestStatus?.duration;
-              if (duration !== undefined && Number.isFinite(duration) && duration > 0) {
+              const duration =
+                latestStatus === undefined ? null : wholeDuration(latestStatus.duration);
+              if (duration !== null) {
                 sendBack({
-                  duration: clampSeconds(Math.floor(duration), null),
+                  duration,
                   position: target,
                   type: 'audio.progress',
                 });
@@ -157,13 +158,14 @@ export const audio = createCallbackLogic<AudioCommand, AudioInput>(
         releaseFinishedPlayer();
       }
 
+      const duration = wholeDuration(status.duration);
       if (
         (startPosition <= 0 || stage === 'ready') &&
         Number.isFinite(status.currentTime) &&
-        Number.isFinite(status.duration)
+        duration !== null
       ) {
         sendBack({
-          duration: clampSeconds(Math.floor(status.duration), null),
+          duration,
           position: clampSeconds(Math.floor(status.currentTime), null),
           type: 'audio.progress',
         });

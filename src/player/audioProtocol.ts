@@ -1,6 +1,6 @@
 import type { FileUri } from '../books/FileUri.ts';
 import type { PlaybackSpeed } from './playbackSpeed.ts';
-import type { Seconds } from './seconds.ts';
+import type { Duration, Seconds } from './seconds.ts';
 
 export type AudioInput = {
   readonly artworkUri: FileUri | null;
@@ -19,7 +19,7 @@ export type AudioCommand =
 
 export type AudioEvent =
   | { readonly type: 'audio.loaded' }
-  | { readonly duration: Seconds; readonly position: Seconds; readonly type: 'audio.progress' }
+  | { readonly duration: Duration; readonly position: Seconds; readonly type: 'audio.progress' }
   | { readonly type: 'audio.resumedFromNotification' }
   | { readonly position: Seconds; readonly type: 'audio.seeked' }
   | { readonly type: 'audio.started' }
