@@ -12,7 +12,7 @@ export function playbackToRemember(
     return undefined;
   }
   const { book, chapterIndex, duration, position } = snapshot.context;
-  if (book === null || snapshot.matches({ openChapter: { seekBar: 'dragging' } })) {
+  if (snapshot.matches({ openChapter: { seekBar: 'dragging' } })) {
     return undefined;
   }
   return { bookId: book.id, chapterIndex, duration, position };
