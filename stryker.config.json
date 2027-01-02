@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "checkers": ["typescript"],
+  "cleanTempDir": "always",
+  "concurrency": 4,
+  "mutate": [
+    "src/chapters/chaptersMachine.ts",
+    "src/library/libraryMachine.ts",
+    "src/player/playerMachine.ts"
+  ],
+  "plugins": ["@stryker-mutator/typescript-checker", "@stryker-mutator/vitest-runner"],
+  "reporters": ["clear-text", "html"],
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.machines.config.ts"
+  }
+}

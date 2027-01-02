@@ -1,5 +1,9 @@
 # Agent instructions
 
+## Mutation tests of the state machines
+
+`vp run test:mutation` changes the code of the three state machines and checks that their unit tests notice. No mutant may survive. Run it by hand after a change to a machine or its tests; it is not part of `vp run test:all` or the CI. For one machine, add `--mutate src/player/playerMachine.ts`. Choose the test files in `vitest.machines.config.ts`, never with Stryker's `testFiles`: with that option, mutants in the machine's configuration are never switched on and all survive ([stryker-js#6144](https://github.com/stryker-mutator/stryker-js/issues/6144)).
+
 ## Seeing a change on a device
 
 When a change must be seen running, use [Peach](https://peachsim.com) for iOS and Android. What `vp run test:all` already covers is not tried again on a device.
