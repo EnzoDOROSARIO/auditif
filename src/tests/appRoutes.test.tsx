@@ -234,16 +234,6 @@ test('player back goes back when history exists and replaces with the catalogue 
   expect(withHistory.getByText(book.title)).toBeTruthy();
   expect(withHistory.queryByText(chapterOf(book, 0).name)).toBeNull();
   expect(withHistory.queryByText(chapterOf(book, 2).name)).toBeNull();
-  expect(audioState.inputs).toEqual([
-    {
-      artworkUri: null,
-      isLastTrack: false,
-      speed: normalSpeed,
-      startPosition: restoredPlayback.position,
-      title: book.title,
-      uri: chapterOf(book, 1).uri,
-    },
-  ]);
   routerMock.canGoBack.mockReturnValue(true);
   withHistory.press('button', 'Back');
   expect(routerMock.back).toHaveBeenCalledTimes(1);

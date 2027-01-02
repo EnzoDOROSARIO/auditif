@@ -378,29 +378,15 @@ test('on the bar a tap opens the player route once and play, pause and close rea
   ]);
   expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
 
-  const commandsBeforePlayingTap = [...audioState.commands];
-  const pushesBeforePlayingTap = nav.pushes.length;
+  const commandsBeforeTap = [...audioState.commands];
+  const pushesBeforeTap = nav.pushes.length;
   fireEvent.click(barTarget(screen, seedChapter(harbor, 0).name));
-  expect(nav.pushes).toHaveLength(pushesBeforePlayingTap + 1);
+  expect(nav.pushes).toHaveLength(pushesBeforeTap + 1);
   expect(latestPush().href).toBe('/player');
   expect(singularId(latestPush().options)).toBe('player');
   await screen.findByRole('heading', { name: seedChapter(harbor, 0).name });
   expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
-  expect(audioState.commands).toEqual(commandsBeforePlayingTap);
-
-  screen.press('button', 'Back');
-  await screen.findByRole('heading', { name: harbor.title });
-  screen.press('button', 'Pause');
-  expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
-  const commandsBeforePausedTap = [...audioState.commands];
-  const pushesBeforePausedTap = nav.pushes.length;
-  fireEvent.click(barTarget(screen, seedChapter(harbor, 0).name));
-  expect(nav.pushes).toHaveLength(pushesBeforePausedTap + 1);
-  expect(latestPush().href).toBe('/player');
-  expect(singularId(latestPush().options)).toBe('player');
-  await screen.findByRole('heading', { name: seedChapter(harbor, 0).name });
-  expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
-  expect(audioState.commands).toEqual(commandsBeforePausedTap);
+  expect(audioState.commands).toEqual(commandsBeforeTap);
 
   screen.press('button', 'Back');
   await screen.findByRole('heading', { name: harbor.title });

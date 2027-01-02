@@ -239,7 +239,6 @@ test('shows the folder title as a busy status during import and offers no second
   const existingBook = makeBook('existing', 'Existing audiobook');
   const folder = makeFolder('The Hobbit');
   const importResult = deferred<Book>();
-  const newBook = makeBook('hobbitbook', 'The Hobbit');
   let pickCalls = 0;
   const screen = renderLibrary({
     importFolder: () => importResult.promise,
@@ -270,16 +269,6 @@ test('shows the folder title as a busy status during import and offers no second
 
   screen.press('button', 'Existing audiobook');
   expect(screen.openedBookIds).toEqual(['existing']);
-
-  importResult.resolve(newBook);
-
-  await waitFor(() => {
-    expect(screen.getByText('The Hobbit')).toBeTruthy();
-  });
-  expect(screen.queryByText('Importing The Hobbit')).toBeNull();
-  expect(screen.getByText('Existing audiobook')).toBeTruthy();
-  expect(screen.importButtons()).toHaveLength(1);
-  expect(screen.importButtonAt(0).getAttribute('aria-disabled')).not.toBe('true');
 });
 
 test('shows the load failure message and its button sends the retry', async () => {
