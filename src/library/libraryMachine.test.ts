@@ -165,6 +165,7 @@ test('leaves every browsing outcome for pickingFolder and keeps existing books',
   importAttempt.reject(new Error('copy failed'));
   await waitFor(actor, (state) => state.matches('browsing.importFailed'), { timeout: 1000 });
   expect(actor.getSnapshot().context.books).toEqual(books);
+  expect(actor.getSnapshot().context.pickedFolder).toBeNull();
 
   actor.send({ type: 'import' });
   expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);

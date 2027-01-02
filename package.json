@@ -13,6 +13,7 @@
     "prebuild": "expo prebuild",
     "prepare": "vp config",
     "start": "expo start --dev-client",
+    "test:mutation": "stryker run",
     "test:smoke": "node .maestro/run-smoke.ts",
     "web": "expo start --web"
   },
@@ -52,6 +53,9 @@
     "@nkzw/oxlint-config": "^4.2.1",
     "@nkzw/vite-plugin-fbtee": "7.0.0",
     "@react-native/metro-config": "0.88.1",
+    "@stryker-mutator/core": "^10.3.0",
+    "@stryker-mutator/typescript-checker": "^10.3.0",
+    "@stryker-mutator/vitest-runner": "^10.3.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/react": "16.3.3",
     "@types/react": "^19.3.0",

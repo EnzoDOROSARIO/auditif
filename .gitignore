@@ -26,3 +26,5 @@ web-build/
 source_strings.json
 src/translations/
 .vitest/
+.stryker-tmp/
+reports/

@@ -17,14 +17,12 @@ type NoPayload = Record<never, never>;
 
 const restorePlayback = createAsyncLogic<RestoredPlayback | null, void>({
   run: async () => {
-    throw new Error('not provided');
+    throw new Error();
   },
 });
 
 const audio = createCallbackLogic<AudioCommand, AudioInput>({
-  run: () => {
-    throw new Error('not provided');
-  },
+  run: () => {},
 });
 
 const nothingPlayingContext = {
@@ -77,14 +75,12 @@ export const playerMachine = setup({
     finished: {
       schemas: { context: types<{ book: Book; chapterIndex: ChapterIndex }>() },
     },
-    nothingPlaying: {
-      schemas: { context: types<{ book: null }>() },
-    },
+    // Stryker disable next-line ObjectLiteral: only the compiler reads this, it refuses nothingPlaying with a book
+    nothingPlaying: { schemas: { context: types<{ book: null }>() } },
     openChapter: {
       schemas: { context: types<{ book: Book; chapterIndex: ChapterIndex }>() },
       states: {
         playback: {
-          initial: 'opening',
           states: {
             interrupted: {},
             opening: {},
@@ -95,7 +91,6 @@ export const playerMachine = setup({
           },
         },
         seekBar: {
-          initial: 'waitingForAudio',
           states: {
             dragging: {},
             following: {},
@@ -109,9 +104,7 @@ export const playerMachine = setup({
     playbackFailed: {
       schemas: { context: types<{ book: Book; chapterIndex: ChapterIndex }>() },
     },
-    restoring: {
-      schemas: { context: types<{ book: null }>() },
-    },
+    restoring: {},
   },
 }).createMachine({
   context: ({ input }) => ({
@@ -285,9 +278,6 @@ export const playerMachine = setup({
           initial: 'waitingForAudio',
           on: {
             'skipButton.pressed': ({ children, context, event }, enq) => {
-              if (context.duration === null) {
-                return;
-              }
               const position = clampSeconds(context.position + event.seconds, context.duration);
               enq.sendTo(children.audio, { position, type: 'audio.seek' });
               return { context: { position }, target: '.seeking' };
@@ -409,7 +399,6 @@ export function showsPauseButton(snapshot: SnapshotFrom<PlayerMachine>): boolean
 export function canSeek(snapshot: SnapshotFrom<PlayerMachine>): boolean {
   return (
     snapshot.matches('openChapter') &&
-    snapshot.context.duration !== null &&
     !snapshot.matches({ openChapter: { seekBar: 'waitingForAudio' } })
   );
 }

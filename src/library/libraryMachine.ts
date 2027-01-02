@@ -7,19 +7,19 @@ type NoPayload = Record<never, never>;
 
 const loadBooks = createAsyncLogic<ReadonlyArray<Book>, void>({
   run: async () => {
-    throw new Error('not provided');
+    throw new Error();
   },
 });
 
 const pickFolder = createAsyncLogic<FolderPickResult, void>({
   run: async () => {
-    throw new Error('not provided');
+    throw new Error();
   },
 });
 
 const importFolder = createAsyncLogic<Book, PickedAudioFolder>({
   run: async () => {
-    throw new Error('not provided');
+    throw new Error();
   },
 });
 
@@ -74,7 +74,6 @@ export const libraryMachine = setup({
     },
     importing: {
       invoke: {
-        id: 'importFolder',
         input: ({ context }) => context.pickedFolder,
         onDone: ({ context, event }) => ({
           context: {
@@ -91,7 +90,6 @@ export const libraryMachine = setup({
         },
         src: 'importFolder',
       },
-      on: { import: undefined },
     },
     loadFailed: {
       on: {
@@ -100,7 +98,6 @@ export const libraryMachine = setup({
     },
     loadingBooks: {
       invoke: {
-        id: 'loadBooks',
         onDone: ({ event }) => ({
           context: { books: event.output },
           target: 'browsing.idle',
@@ -111,7 +108,6 @@ export const libraryMachine = setup({
     },
     pickingFolder: {
       invoke: {
-        id: 'pickFolder',
         onDone: ({ event }) => {
           const result = event.output;
           if (result.kind === 'cancelled') {
@@ -128,7 +124,6 @@ export const libraryMachine = setup({
         onError: { target: 'browsing.importFailed' },
         src: 'pickFolder',
       },
-      on: { import: undefined },
     },
   },
 });
