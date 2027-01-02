@@ -1,0 +1,20 @@
+# The system folder picker is replaced by a test file for this run.
+appId: app.nkzw.www
+---
+- launchApp
+- assertVisible: 'No books yet. Each folder you import becomes a book.'
+- tapOn: 'Import a folder'
+- extendedWaitUntil:
+    visible: 'Smoke Book'
+    timeout: 10000
+- assertNotVisible: 'No books yet. Each folder you import becomes a book.'
+- tapOn: 'Smoke Book'
+- assertVisible: 'Chapter 1'
+- assertVisible: 'Chapter 2'
+- tapOn: 'Chapter 1'
+- assertVisible: 'Chapter 1'
+- assertVisible: 'Smoke Book'
+- assertVisible: 'Pause'
+- extendedWaitUntil:
+    visible: '0:0[3-9]|0:[12]\d'
+    timeout: 15000

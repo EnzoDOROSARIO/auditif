@@ -40,6 +40,10 @@ echo 'export const getModuleId = () => 0;' > node_modules/.peach/moduleId.ts
 peach open 8090 --new --headless --no-stream --replace react-native-gesture-handler/src/moduleId.ts=./node_modules/.peach/moduleId.ts
 ```
 
+### The smoke test
+
+`vp run test:smoke` checks the main path in Peach on iOS: import a book, open it, play a chapter. It starts its own Metro and simulator and closes them at the end. Only the system folder picker is replaced, by a test file in `.maestro/`. Run it by hand after a change to the import, the library or the player; it is not part of `vp run test:all` or the CI.
+
 ### What needs a normal simulator or emulator
 
 Use `vp run ios` or `vp run android` only for these checks:
