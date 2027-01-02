@@ -39,7 +39,10 @@ type TestActors = {
   readonly pickFolder: () => Promise<FolderPickResult>;
 };
 
-function startLibrary(actors: Partial<TestActors> = {}) {
+function startLibrary(
+  actors: Partial<TestActors> = {},
+  options: { readonly onUnhandledEvent?: (event: { readonly type: string }) => void } = {},
+) {
   const provided = libraryMachine.provide({
     actors: {
       importFolder: createAsyncLogic<Book, PickedAudioFolder>({
@@ -60,7 +63,7 @@ function startLibrary(actors: Partial<TestActors> = {}) {
     },
   });
 
-  return createActor(provided, { logger: () => undefined }).start();
+  return createActor(provided, { logger: () => undefined, ...options }).start();
 }
 
 test('starts in loadingBooks and shows the stored books in the order loaded', async () => {
@@ -226,17 +229,25 @@ test('ignores import while picking a folder or importing one', async () => {
   const importResult = deferred<Book>();
   let importCalls = 0;
   let pickCalls = 0;
-  const actor = startLibrary({
-    importFolder: () => {
-      importCalls += 1;
-      return importResult.promise;
+  const unhandledEvents: Array<string> = [];
+  const actor = startLibrary(
+    {
+      importFolder: () => {
+        importCalls += 1;
+        return importResult.promise;
+      },
+      loadBooks: async () => [],
+      pickFolder: () => {
+        pickCalls += 1;
+        return pick.promise;
+      },
     },
-    loadBooks: async () => [],
-    pickFolder: () => {
-      pickCalls += 1;
-      return pick.promise;
+    {
+      onUnhandledEvent: (event) => {
+        unhandledEvents.push(event.type);
+      },
     },
-  });
+  );
 
   await waitFor(actor, (state) => state.matches('browsing.idle'), { timeout: 1000 });
 
@@ -245,6 +256,7 @@ test('ignores import while picking a folder or importing one', async () => {
   actor.send({ type: 'import' });
   expect(actor.getSnapshot().matches('pickingFolder')).toBe(true);
   expect(pickCalls).toBe(1);
+  expect(unhandledEvents).toEqual([]);
 
   pick.resolve({ folder, kind: 'audioFolder' });
   await waitFor(actor, (state) => state.matches('importing'), { timeout: 1000 });
@@ -252,6 +264,7 @@ test('ignores import while picking a folder or importing one', async () => {
   expect(actor.getSnapshot().matches('importing')).toBe(true);
   expect(pickCalls).toBe(1);
   expect(importCalls).toBe(1);
+  expect(unhandledEvents).toEqual([]);
 
   importResult.resolve(book);
 
