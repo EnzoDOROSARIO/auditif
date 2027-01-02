@@ -225,8 +225,8 @@ importers:
         specifier: ~58.0.7
         version: 58.0.7(expo@58.1.5)(react-native-web@0.21.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
       fbtee:
-        specifier: ^6.0.0
-        version: 6.0.0(react@19.3.1)
+        specifier: ^7.0.0
+        version: 7.0.0(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -3480,8 +3480,8 @@ packages:
   fbjs@3.0.5:
     resolution: {integrity: sha512-ztsSx77JBtkuMrEypfhgc3cI0+0h+svqeie7xHbh1k/IKdcydnvadp/mUaGgjAOXQmQSxsqgaRhS3q9fy+1kxg==}
 
-  fbtee@6.0.0:
-    resolution: {integrity: sha512-bY2L8Fo+F9VPUg/6dbLAf5gti2iG6Xhqa2l8xSD5pIsFHunUI9C8f+kbD8a8HYhw3sH9O/xEdKd3oCr07UxbwQ==}
+  fbtee@7.0.0:
+    resolution: {integrity: sha512-xXxsDs4KqSY92VXVE1lOyx2RacFL1yL7OMenGviW1WeW5dwkUxyr/fed/rrfdVbaHw6RC7SUDVR7tS962Osd+A==}
     peerDependencies:
       react: ^19.0.0
 
@@ -8128,7 +8128,7 @@ snapshots:
     transitivePeerDependencies:
       - encoding
 
-  fbtee@6.0.0(react@19.3.1):
+  fbtee@7.0.0(react@19.3.1):
     dependencies:
       invariant: 2.2.4
       react: 19.3.1
