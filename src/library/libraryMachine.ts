@@ -90,6 +90,7 @@ export const libraryMachine = setup({
         },
         src: 'importFolder',
       },
+      on: { import: undefined },
     },
     loadFailed: {
       on: {
@@ -124,6 +125,7 @@ export const libraryMachine = setup({
         onError: { target: 'browsing.importFailed' },
         src: 'pickFolder',
       },
+      on: { import: undefined },
     },
   },
 });
